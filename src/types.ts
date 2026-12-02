@@ -1,20 +1,30 @@
-export type Direction = 0 | 1 | 2 | 3; // 0: North (-Y/+Z), 1: East (+X), 2: South (+Y/-Z), 3: West (-X)
-
-export interface Vec3 {
+export interface GridPos {
   x: number;
-  y: number; // grid Y (depth in 2D map)
-  z: number; // elevation height (0 = sea/riverbed, 1-2 = plains, 3-5 = hills/mountain)
+  y: number;
 }
 
-export type TerrainType =
+export type DepositType =
+  | 'none'
   | 'water'
-  | 'beach'
-  | 'grass'
-  | 'fertile'
-  | 'hill'
-  | 'rock'
+  | 'fish_spot'
+  | 'fertile_crop'
+  | 'fruit_grove'
+  | 'pasture_land'
   | 'forest'
+  | 'bamboo_grove'
+  | 'stone_ore'
+  | 'coal_ore'
+  | 'iron_ore'
+  | 'copper_ore'
+  | 'gold_ore'
   | 'mana_vein';
+
+export interface TileCell {
+  x: number;
+  y: number;
+  deposit: DepositType;
+  buildingId: string | null;
+}
 
 export type ItemCategory =
   | 'raw_crop'
@@ -34,9 +44,10 @@ export interface ItemDef {
   id: string;
   name: string;
   category: ItemCategory;
-  color: string; // Primary pixel color hex
-  accentColor?: string; // Secondary pixel accent hex
-  fuelValue?: number; // If usable as fuel
+  color: string;
+  accentColor?: string;
+  basePrice: number;
+  fuelValue?: number;
   isFluid?: boolean;
   description: string;
 }
@@ -46,19 +57,16 @@ export interface ItemStack {
   amount: number;
 }
 
-export type BuildingCategory = 'logistics' | 'gather' | 'workshop' | 'magic';
+export type BuildingCategory = 'gather' | 'process' | 'workshop' | 'infra';
 
 export type BuildingType =
-  // Logistics (3D height-aware)
-  | 'chute'
-  | 'belt_wood'
-  | 'belt_iron'
-  | 'belt_mana'
-  | 'ramp_up'
-  | 'ramp_down'
-  | 'pipe'
-  | 'splitter'
-  // Gathering (Farms, Orchards, Pastures, Fishing, Mining)
+  // Trade & Infrastructure
+  | 'trade_center'
+  | 'logistics_hub'
+  | 'wind_mill_power'
+  | 'steam_plant'
+  | 'mana_generator'
+  // Gathering (Deposits required)
   | 'fishery_dock'
   | 'aquaculture_cage'
   | 'salt_pan'
@@ -66,15 +74,21 @@ export type BuildingType =
   | 'orchard'
   | 'pasture'
   | 'lumber_hut'
-  | 'miner_hut'
+  | 'bamboo_camp'
+  | 'quarry_hut'
+  | 'coal_mine'
+  | 'iron_mine'
+  | 'copper_mine'
+  | 'gold_mine'
   | 'water_pump'
   | 'mana_well'
-  // Processing & Workshops
+  // Basic Processing
   | 'sawmill'
   | 'stone_mason'
   | 'grain_mill'
   | 'furnace'
   | 'kiln'
+  // Specialized Workshops
   | 'workshop'
   | 'bakery'
   | 'kitchen'
@@ -85,20 +99,19 @@ export type BuildingType =
   | 'paper_mill'
   | 'academy'
   | 'forge'
-  // Magic & Core
-  | 'mana_recharger'
-  | 'island_core';
+  | 'mana_recharger';
 
 export interface BuildingDef {
   type: BuildingType;
   name: string;
   category: BuildingCategory;
-  cost: ItemStack[];
-  isLogistics?: boolean;
-  isFluidTransport?: boolean;
-  speedMultiplier?: number;
-  powerDemand?: number; // negative = generates power
-  allowedTerrains?: TerrainType[];
+  buildCost: number;
+  upgradeBaseCost: number;
+  allowedDeposits: DepositType[]; // Empty = can be built on 'none' (empty grass) or any; ['none'] = empty grass only
+  powerDemand: number; // Negative = generates power (Watts)
+  isTradeCenter?: boolean;
+  isLogisticsHub?: boolean;
+  hubRadius?: number;
   defaultRecipeId?: string;
   description: string;
   color: string;
@@ -110,71 +123,85 @@ export interface RecipeDef {
   buildingType: BuildingType;
   inputs: ItemStack[];
   outputs: ItemStack[];
-  byproducts?: ItemStack[]; // Secondary outputs that clog if not cleared
-  duration: number; // seconds
-  powerRequired?: number;
-  unlockTier?: number;
+  byproducts?: ItemStack[];
+  duration: number; // Base seconds at Lv.1
 }
 
-export type EntityStatus =
+export type BuildingStatus =
   | 'idle'
   | 'working'
   | 'no_input'
   | 'output_full'
-  | 'byproduct_clog'
-  | 'no_power'
-  | 'low_pressure';
+  | 'low_power';
 
-export interface MovingItem {
-  itemId: string;
-  progress: number; // 0.0 -> 1.0 along the belt/chute/pipe
-  fromDir: Direction;
-}
-
-export interface PlacedEntity {
+export interface BuildingInstance {
   id: string;
   type: BuildingType;
-  pos: Vec3;
-  dir: Direction;
+  x: number;
+  y: number;
+  level: number;
   recipeId?: string;
   inputBuffer: Record<string, number>;
   outputBuffer: Record<string, number>;
-  progress: number; // 0..duration
-  status: EntityStatus;
-  movingItems: MovingItem[]; // For belts/chutes/pipes
-  splitterToggle?: number; // For alternating splitter outputs
-  isElevated?: boolean; // True when placed above terrain height
+  progress: number;
+  status: BuildingStatus;
+  adjacencyBonus: number; // e.g., 0.25 = +25%
+  powerEfficiency: number; // 0..1
 }
 
-export type ToolMode = 'inspect' | 'build' | 'demolish' | 'rotate';
-
-export interface CameraState {
-  targetX: number;
-  targetY: number;
-  targetZ: number;
-  yawIndex: number; // 0..3 or continuous radians
-  yaw: number;
-  pitchMode: 'isometric' | 'topdown'; // 45 deg vs 75 deg
-  zoom: number;
-  zLayerLock: number | null; // null = auto terrain height, number = locked Z
-  xrayAbove: boolean;
+export interface TransitPacket {
+  id: string;
+  itemId: string;
+  amount: number;
+  progress: number; // 0.0 -> 1.0
+  speedTilesPerSec: number;
 }
 
-export interface CoreLevelRequirement {
+export interface SupplyLink {
+  id: string;
+  fromId: string;
+  toId: string;
+  itemId: string;
+  distance: number; // Manhattan / Euclidean grid distance
+  packets: TransitPacket[];
+  cooldown: number;
+}
+
+export interface LogisticsUpgradeDef {
   level: number;
-  title: string;
-  requiredItems: ItemStack[];
+  name: string;
+  speedMult: number;
+  capacity: number;
+  cost: number;
+  description: string;
 }
 
-export interface GameStateSnapshot {
-  coreLevel: number;
-  coreDelivered: Record<string, number>;
-  globalInventory: Record<string, number>;
-  powerGenerated: number;
-  powerConsumed: number;
-  timeOfDay: number; // 0..1 (0.25=morning, 0.75=night)
-  weather: 'sunny' | 'rain';
+export interface FloatingText {
+  id: string;
+  x: number; // grid x
+  y: number; // grid y
+  text: string;
+  color: string;
+  age: number; // seconds
+  duration: number;
+}
+
+export interface GameSnapshot {
+  boardSize: number;
+  cash: number;
+  cashPerSec: number;
+  totalEarned: number;
+  powerGen: number;
+  powerUse: number;
+  fuelPool: number;
+  fuelBoostActive: boolean;
+  logisticsLevel: number;
+  transportSpeedMult: number;
   simSpeed: 1 | 2;
-  entityCount: number;
+  marketMultipliers: Record<string, number>;
+  buildingCount: number;
+  linkCount: number;
+  bgmEnabled: boolean;
+  sfxEnabled: boolean;
   lastSavedAt: number;
 }

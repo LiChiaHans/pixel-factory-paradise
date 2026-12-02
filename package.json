@@ -1,6 +1,6 @@
 {
   "name": "pixel-factory-paradise",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,11 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview"
   },
-  "dependencies": {
-    "three": "^0.183.2"
-  },
+  "dependencies": {},
   "devDependencies": {
-    "@types/three": "^0.183.1",
     "typescript": "^5.8.2",
     "vite": "^6.2.0"
   }
