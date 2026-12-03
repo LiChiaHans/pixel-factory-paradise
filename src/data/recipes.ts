@@ -1,4 +1,4 @@
-import { LogisticsUpgradeDef, RecipeDef } from '../types';
+import { LogisticsUpgradeDef, PolicyDef, RecipeDef } from '../types';
 
 export const RECIPES: Record<string, RecipeDef> = {
   // === 漁業採集 ===
@@ -160,5 +160,43 @@ export const LOGISTICS_UPGRADES: LogisticsUpgradeDef[] = [
     capacity: 16,
     cost: 3500,
     description: '運速提升至 5.0x，幾乎瞬間跨越整座海島！',
+  },
+];
+
+export const POLICIES: PolicyDef[] = [
+  {
+    id: 'adj_boost',
+    name: '相鄰協同強化',
+    description: '所有建築的相鄰加成效果額外 +50%（每鄰格 +37.5%）。',
+    unlockCost: 300,
+    effectTag: '相鄰 +50%',
+  },
+  {
+    id: 'power_grid',
+    name: '高效智慧電網',
+    description: '全島發電設施總發電量提升 +25%。',
+    unlockCost: 450,
+    effectTag: '發電 +25%',
+  },
+  {
+    id: 'free_trade',
+    name: '海島自由貿易',
+    description: '市集中心收購所有商品價格額外提升 +20%。',
+    unlockCost: 600,
+    effectTag: '售價 +20%',
+  },
+  {
+    id: 'eco_fuel',
+    name: '節能物流調度',
+    description: '開啟燃料加速池時，燃料消耗速度降低 40%。',
+    unlockCost: 500,
+    effectTag: '省油 40%',
+  },
+  {
+    id: 'milestone_plus',
+    name: '工業里程碑倍增',
+    description: '建築每達 5 級的里程碑產速加成由 ×1.5 提升至 ×2.0！',
+    unlockCost: 900,
+    effectTag: '5級里程碑 ×2',
   },
 ];

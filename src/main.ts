@@ -2,7 +2,7 @@ import './styles/pixel-ui.css';
 import { SoundManager } from './audio/SoundManager';
 import { BUILDING_LIST, BUILDINGS } from './data/buildings';
 import { ITEMS } from './data/items';
-import { LOGISTICS_UPGRADES, RECIPE_LIST } from './data/recipes';
+import { LOGISTICS_UPGRADES, POLICIES, RECIPE_LIST } from './data/recipes';
 import { BoardEngine } from './engine/BoardEngine';
 import { CanvasRenderer } from './engine/CanvasRenderer';
 import { BuildingInstance, GridPos } from './types';
@@ -34,6 +34,10 @@ function main(): void {
     return rec;
   }
 
+  function syncHud(): void {
+    hud.updateSnapshot(engine.getSnapshot(), buildingsRecord());
+  }
+
   function refreshInspectorIfOpen(): void {
     const id = hud.getInspectedBuildingId();
     if (!id) return;
@@ -52,6 +56,7 @@ function main(): void {
       items: ITEMS,
       recipes: RECIPE_LIST,
       logisticsUpgrades: LOGISTICS_UPGRADES,
+      policies: POLICIES,
     },
     {
       onBuildAt: (x, y, type) => {
@@ -66,14 +71,14 @@ function main(): void {
         if (b) {
           sound.playBuild();
           hud.hideBuildDrawer();
-          hud.updateSnapshot(engine.getSnapshot());
+          syncHud();
           hud.showInspector(b, BUILDINGS[b.type], engine.links, buildingsRecord(), engine.cash);
           hud.showToast(`已建造 ${BUILDINGS[type].name}`);
         }
       },
-      onUpgradeBuilding: (buildingId) => {
+      onUpgradeBuilding: (buildingId, levels) => {
         sound.unlock();
-        const res = engine.upgradeBuilding(buildingId);
+        const res = engine.upgradeBuilding(buildingId, levels);
         if (!res.ok) {
           sound.playError();
           hud.showToast(res.reason ?? '無法升級');
@@ -81,7 +86,7 @@ function main(): void {
         }
         sound.playUpgrade();
         const b = engine.buildings.get(buildingId);
-        hud.updateSnapshot(engine.getSnapshot());
+        syncHud();
         refreshInspectorIfOpen();
         if (b) {
           hud.showToast(`${BUILDINGS[b.type].name} 升級至 Lv.${b.level}！`);
@@ -104,7 +109,7 @@ function main(): void {
       onRemoveLink: (linkId) => {
         sound.playClick();
         engine.removeLink(linkId);
-        hud.updateSnapshot(engine.getSnapshot());
+        syncHud();
         refreshInspectorIfOpen();
         hud.showToast('已斷開輸送線');
       },
@@ -120,11 +125,12 @@ function main(): void {
       },
       onDemolishBuilding: (buildingId) => {
         sound.unlock();
-        if (engine.demolishBuilding(buildingId)) {
+        const refund = engine.demolishBuilding(buildingId);
+        if (refund > 0) {
           sound.playClick();
           hud.hideInspector();
-          hud.updateSnapshot(engine.getSnapshot());
-          hud.showToast('已拆除並退還 50% 費用');
+          syncHud();
+          hud.showToast(`已拆除並退還 $${refund}`);
         } else {
           sound.playError();
           hud.showToast('市集中心無法拆除');
@@ -139,7 +145,7 @@ function main(): void {
           return;
         }
         sound.playUpgrade();
-        hud.updateSnapshot(engine.getSnapshot());
+        syncHud();
         hud.showLogisticsModal();
         hud.showToast(`物流升級至 Lv.${engine.logisticsLevel}！`);
       },
@@ -147,15 +153,49 @@ function main(): void {
         sound.unlock();
         const active = engine.toggleFuelBoost();
         sound.playClick();
-        hud.updateSnapshot(engine.getSnapshot());
+        syncHud();
         hud.showLogisticsModal();
         hud.showToast(active ? '燃料加速已開啟 (+50% 運速)' : '燃料加速已關閉');
+      },
+      onTogglePolicy: (policyId) => {
+        sound.unlock();
+        const res = engine.unlockAndTogglePolicy(policyId);
+        if (!res.ok) {
+          sound.playError();
+          hud.showToast(res.reason ?? '無法切換政策');
+          return;
+        }
+        sound.playUpgrade();
+        syncHud();
+        hud.showControlModal('policy');
+        hud.showToast(res.active ? '政策已啟用' : '政策已停用');
+      },
+      onFocusBuilding: (buildingId) => {
+        sound.playClick();
+        const b = engine.buildings.get(buildingId);
+        if (!b) return;
+        selectedTile = { x: b.x, y: b.y };
+        renderer.focusOnTile(b.x, b.y);
+        hud.closeModal();
+        hud.showInspector(b, BUILDINGS[b.type], engine.links, buildingsRecord(), engine.cash);
+      },
+      onCenterCamera: () => {
+        sound.unlock();
+        sound.playClick();
+        renderer.centerBoard();
+        hud.showToast('視角已置中');
+      },
+      onSkipOnboarding: () => {
+        sound.playClick();
+        engine.onboardingSkipped = true;
+        engine.saveToStorage();
+        syncHud();
       },
       onToggleSpeed: () => {
         sound.unlock();
         sound.playClick();
         engine.simSpeed = engine.simSpeed === 1 ? 2 : 1;
-        hud.updateSnapshot(engine.getSnapshot());
+        syncHud();
         hud.showToast(`模擬速度：${engine.simSpeed}x`);
       },
       onToggleBgm: () => {
@@ -163,7 +203,7 @@ function main(): void {
         const on = sound.toggleBgm();
         engine.bgmEnabled = on;
         engine.saveToStorage();
-        hud.updateSnapshot(engine.getSnapshot());
+        syncHud();
         hud.showToast(on ? 'BGM 已開啟' : 'BGM 已靜音');
       },
       onToggleSfx: () => {
@@ -172,7 +212,7 @@ function main(): void {
         engine.sfxEnabled = on;
         engine.saveToStorage();
         if (on) sound.playClick();
-        hud.updateSnapshot(engine.getSnapshot());
+        syncHud();
         hud.showToast(on ? '音效已開啟' : '音效已靜音');
       },
       onResetSave: () => {
@@ -184,10 +224,11 @@ function main(): void {
         hud.hideBuildDrawer();
         engine.resetSave();
         renderer.centerBoard();
-        hud.updateSnapshot(engine.getSnapshot());
+        syncHud();
         hud.showToast('已重置島嶼棋盤');
       },
-      getUpgradeCost: (b) => engine.getUpgradeCost(b),
+      getMultiUpgradeCost: (b, count) => engine.getMultiUpgradeCost(b, count),
+      getDemolishRefund: (b) => Math.round(engine.getBuildingTotalInvested(b) * 0.5),
     }
   );
 
@@ -195,7 +236,12 @@ function main(): void {
     sound.playCoin();
   };
 
-  hud.updateSnapshot(engine.getSnapshot());
+  engine.onContractCompleted = (c) => {
+    sound.playUpgrade();
+    hud.showToast(`商會委託達成！獲得獎金 $${c.rewardCash}`, 3200);
+  };
+
+  syncHud();
   if (loadRes.loaded && loadRes.offlineSeconds > 10) {
     hud.showToast(`歡迎回來！已補算離線 ${loadRes.offlineSeconds} 秒收益`, 3200);
   }
@@ -224,7 +270,6 @@ function main(): void {
     selectedTile = hit;
     const targetBuilding = engine.getBuildingAt(hit.x, hit.y);
 
-    // Link mode active -> try creating a supply link to targetBuilding
     if (linkSourceId) {
       if (!targetBuilding) {
         sound.playError();
@@ -241,7 +286,7 @@ function main(): void {
       const srcId = linkSourceId;
       linkSourceId = null;
       hud.setLinkMode(false);
-      hud.updateSnapshot(engine.getSnapshot());
+      syncHud();
       const srcB = engine.buildings.get(srcId);
       if (srcB) {
         hud.showInspector(srcB, BUILDINGS[srcB.type], engine.links, buildingsRecord(), engine.cash);
@@ -250,7 +295,6 @@ function main(): void {
       return;
     }
 
-    // Normal mode: inspect existing building or open build drawer for tile
     if (targetBuilding) {
       sound.playClick();
       hud.hideBuildDrawer();
@@ -351,7 +395,7 @@ function main(): void {
     hudTimer += dt;
     if (hudTimer >= 0.4) {
       hudTimer = 0;
-      hud.updateSnapshot(engine.getSnapshot());
+      syncHud();
       refreshInspectorIfOpen();
     }
   }

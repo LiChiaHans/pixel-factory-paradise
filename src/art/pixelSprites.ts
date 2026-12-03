@@ -93,22 +93,22 @@ function drawGrassBase(
   size: number,
   variant: number
 ): void {
-  px(ctx, 0, 0, PIXEL_PALETTE.grassMid, size, size);
+  px(ctx, 0, 0, '#4f9c42', size, size);
   for (let y = 0; y < size; y += 2) {
     for (let x = 0; x < size; x += 2) {
       const r = hash2d(x, y, variant + 1);
-      if (r < 0.22) {
-        px(ctx, x, y, PIXEL_PALETTE.grassDark, 2, 2);
-      } else if (r > 0.82) {
-        px(ctx, x, y, PIXEL_PALETTE.grassLight, 2, 2);
+      if (r < 0.08) {
+        px(ctx, x, y, '#48913c', 2, 2);
+      } else if (r > 0.93) {
+        px(ctx, x, y, '#58a849', 2, 2);
       }
     }
   }
-  // Subtle grid border highlight for crisp board readability
-  px(ctx, 0, 0, 'rgba(255,255,255,0.08)', size, 1);
-  px(ctx, 0, 0, 'rgba(255,255,255,0.08)', 1, size);
-  px(ctx, 0, size - 1, 'rgba(0,0,0,0.1)', size, 1);
-  px(ctx, size - 1, 0, 'rgba(0,0,0,0.1)', 1, size);
+  // Subtle grid border for clean board readability
+  px(ctx, 0, 0, 'rgba(255,255,255,0.06)', size, 1);
+  px(ctx, 0, 0, 'rgba(255,255,255,0.06)', 1, size);
+  px(ctx, 0, size - 1, 'rgba(0,0,0,0.08)', size, 1);
+  px(ctx, size - 1, 0, 'rgba(0,0,0,0.08)', 1, size);
 }
 
 function drawRockCluster(
@@ -179,15 +179,11 @@ export function getTileSprite(
 
     switch (deposit) {
       case 'none': {
-        // Small clover / grass tufts for organic variety
+        // Minimal, calm grass accent so deposits & buildings stand out clearly
         if (variant === 1) {
-          px(ctx, 8, 10, PIXEL_PALETTE.grassLight, 2, 2);
-          px(ctx, 21, 22, '#fff08a', 2, 2);
+          px(ctx, 10, 12, '#58a849', 2, 1);
         } else if (variant === 2) {
-          px(ctx, 22, 8, PIXEL_PALETTE.grassDark, 2, 2);
-          px(ctx, 10, 24, '#ffd1dc', 2, 2);
-        } else if (variant === 3) {
-          px(ctx, 14, 15, PIXEL_PALETTE.grassLight, 2, 1);
+          px(ctx, 20, 18, '#48913c', 2, 1);
         }
         break;
       }

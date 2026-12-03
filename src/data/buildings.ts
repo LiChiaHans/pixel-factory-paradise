@@ -249,7 +249,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   sawmill: {
     type: 'sawmill',
     name: '鋸木廠',
-    category: 'process',
+    category: 'basic_process',
     buildCost: 110,
     upgradeBaseCost: 100,
     allowedDeposits: ['none'],
@@ -261,7 +261,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   stone_mason: {
     type: 'stone_mason',
     name: '石工坊',
-    category: 'process',
+    category: 'basic_process',
     buildCost: 120,
     upgradeBaseCost: 105,
     allowedDeposits: ['none'],
@@ -273,7 +273,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   grain_mill: {
     type: 'grain_mill',
     name: '風車磨坊',
-    category: 'process',
+    category: 'basic_process',
     buildCost: 110,
     upgradeBaseCost: 100,
     allowedDeposits: ['none'],
@@ -285,7 +285,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   furnace: {
     type: 'furnace',
     name: '高溫熔爐',
-    category: 'process',
+    category: 'basic_process',
     buildCost: 160,
     upgradeBaseCost: 140,
     allowedDeposits: ['none'],
@@ -297,7 +297,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   kiln: {
     type: 'kiln',
     name: '磚窯工坊',
-    category: 'process',
+    category: 'basic_process',
     buildCost: 140,
     upgradeBaseCost: 125,
     allowedDeposits: ['none'],
@@ -311,7 +311,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   workshop: {
     type: 'workshop',
     name: '精密工坊',
-    category: 'workshop',
+    category: 'advanced_craft',
     buildCost: 220,
     upgradeBaseCost: 190,
     allowedDeposits: ['none'],
@@ -323,7 +323,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   bakery: {
     type: 'bakery',
     name: '烘焙坊',
-    category: 'workshop',
+    category: 'food_craft',
     buildCost: 160,
     upgradeBaseCost: 140,
     allowedDeposits: ['none'],
@@ -335,7 +335,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   kitchen: {
     type: 'kitchen',
     name: '海島廚房',
-    category: 'workshop',
+    category: 'food_craft',
     buildCost: 200,
     upgradeBaseCost: 175,
     allowedDeposits: ['none'],
@@ -347,7 +347,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   smokehouse: {
     type: 'smokehouse',
     name: '煙燻屋',
-    category: 'workshop',
+    category: 'food_craft',
     buildCost: 130,
     upgradeBaseCost: 115,
     allowedDeposits: ['none'],
@@ -359,7 +359,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   seafood_bar: {
     type: 'seafood_bar',
     name: '海味料理台',
-    category: 'workshop',
+    category: 'food_craft',
     buildCost: 180,
     upgradeBaseCost: 160,
     allowedDeposits: ['none'],
@@ -371,7 +371,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   tailor: {
     type: 'tailor',
     name: '紡織裁縫屋',
-    category: 'workshop',
+    category: 'advanced_craft',
     buildCost: 180,
     upgradeBaseCost: 160,
     allowedDeposits: ['none'],
@@ -383,7 +383,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   apothecary: {
     type: 'apothecary',
     name: '煉金藥房',
-    category: 'workshop',
+    category: 'advanced_craft',
     buildCost: 210,
     upgradeBaseCost: 185,
     allowedDeposits: ['none'],
@@ -395,7 +395,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   paper_mill: {
     type: 'paper_mill',
     name: '造紙工坊',
-    category: 'workshop',
+    category: 'advanced_craft',
     buildCost: 160,
     upgradeBaseCost: 145,
     allowedDeposits: ['none'],
@@ -407,7 +407,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   academy: {
     type: 'academy',
     name: '海島研究院',
-    category: 'workshop',
+    category: 'advanced_craft',
     buildCost: 340,
     upgradeBaseCost: 300,
     allowedDeposits: ['none'],
@@ -419,7 +419,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   forge: {
     type: 'forge',
     name: '合金鍛造廠',
-    category: 'workshop',
+    category: 'advanced_craft',
     buildCost: 280,
     upgradeBaseCost: 250,
     allowedDeposits: ['none'],
@@ -431,7 +431,7 @@ export const BUILDINGS: Record<BuildingType, BuildingDef> = {
   mana_recharger: {
     type: 'mana_recharger',
     name: '魔導充能塔',
-    category: 'workshop',
+    category: 'advanced_craft',
     buildCost: 360,
     upgradeBaseCost: 320,
     allowedDeposits: ['none'],

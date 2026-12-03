@@ -1,5 +1,6 @@
 import { getBuildingIconDataUrl, getItemIconDataUrl } from '../art/pixelSprites';
 import {
+  BuildingCategory,
   BuildingDef,
   BuildingInstance,
   BuildingStatus,
@@ -8,6 +9,7 @@ import {
   GameSnapshot,
   ItemDef,
   LogisticsUpgradeDef,
+  PolicyDef,
   RecipeDef,
   SupplyLink,
   TileCell,
@@ -15,7 +17,7 @@ import {
 
 export interface HudCallbacks {
   onBuildAt: (x: number, y: number, type: BuildingType) => void;
-  onUpgradeBuilding: (buildingId: string) => void;
+  onUpgradeBuilding: (buildingId: string, levels: 1 | 5) => void;
   onStartLinkMode: (fromBuildingId: string) => void;
   onCancelLinkMode: () => void;
   onRemoveLink: (linkId: string) => void;
@@ -23,11 +25,16 @@ export interface HudCallbacks {
   onDemolishBuilding: (buildingId: string) => void;
   onUpgradeLogistics: () => void;
   onToggleFuelBoost: () => void;
+  onTogglePolicy: (policyId: string) => void;
+  onFocusBuilding: (buildingId: string) => void;
+  onCenterCamera: () => void;
+  onSkipOnboarding: () => void;
   onToggleSpeed: () => void;
   onToggleBgm: () => void;
   onToggleSfx: () => void;
   onResetSave: () => void;
-  getUpgradeCost?: (building: BuildingInstance, def: BuildingDef) => number;
+  getMultiUpgradeCost?: (building: BuildingInstance, count: number) => number;
+  getDemolishRefund?: (building: BuildingInstance) => number;
 }
 
 export interface HudInitData {
@@ -35,7 +42,16 @@ export interface HudInitData {
   items: Record<string, ItemDef> | ItemDef[];
   recipes: RecipeDef[];
   logisticsUpgrades: LogisticsUpgradeDef[];
+  policies: PolicyDef[];
 }
+
+const BUILD_CATEGORIES: { id: BuildingCategory; label: string }[] = [
+  { id: 'gather', label: '⛏ 採集' },
+  { id: 'basic_process', label: '⚙️ 加工' },
+  { id: 'food_craft', label: '🍳 食品' },
+  { id: 'advanced_craft', label: '🧵 工坊' },
+  { id: 'infra', label: '⚡ 設施' },
+];
 
 const DEPOSIT_LABELS: Record<DepositType, string> = {
   none: '🌿 草地空地',
@@ -80,25 +96,28 @@ export class HudController {
   private itemsMap: Record<string, ItemDef> = {};
   private recipesList: RecipeDef[] = [];
   private logisticsUpgrades: LogisticsUpgradeDef[] = [];
+  private policiesList: PolicyDef[] = [];
   private callbacks: HudCallbacks;
 
   private latestSnapshot: GameSnapshot | null = null;
+  private latestBuildings: Record<string, BuildingInstance> = {};
   private inspectedBuildingId: string | null = null;
-  private activeModal: 'none' | 'logistics' | 'catalog' = 'none';
-  private catalogTab: 'market' | 'items' | 'system' = 'market';
-  private selectedItemId: string | null = null;
+  private activeBuildCell: TileCell | null = null;
+  private activeBuildCategory: BuildingCategory = 'gather';
+  private activeModal: 'none' | 'logistics' | 'control' = 'none';
+  private controlTab: 'market' | 'policy' | 'overview' | 'system' = 'market';
   private confirmResetArmed = false;
   private toastTimer: number | null = null;
 
   // DOM refs
   private cashValEl!: HTMLElement;
   private cashRateEl!: HTMLElement;
-  private powerTextEl!: HTMLElement;
-  private powerFillEl!: HTMLElement;
+  private powerLineEl!: HTMLElement;
   private logisticsBtn!: HTMLButtonElement;
-  private speedBtn!: HTMLButtonElement;
-  private bgmBtn!: HTMLButtonElement;
   private sfxBtn!: HTMLButtonElement;
+
+  private onboardingEl!: HTMLElement;
+  private onboardingTextEl!: HTMLElement;
   private linkBannerEl!: HTMLElement;
   private linkBannerTextEl!: HTMLElement;
 
@@ -108,10 +127,8 @@ export class HudController {
   private modalTitleEl!: HTMLElement;
   private modalTabsEl!: HTMLElement;
   private modalBodyEl!: HTMLElement;
-  private modalTabBtns: Record<'market' | 'items' | 'system', HTMLButtonElement> = {} as Record<
-    'market' | 'items' | 'system',
-    HTMLButtonElement
-  >;
+  private modalTabBtns: Record<'market' | 'policy' | 'overview' | 'system', HTMLButtonElement> =
+    {} as Record<'market' | 'policy' | 'overview' | 'system', HTMLButtonElement>;
   private toastEl!: HTMLElement;
 
   constructor(container: HTMLElement, data: HudInitData, callbacks: HudCallbacks) {
@@ -135,6 +152,7 @@ export class HudController {
 
     this.recipesList = data.recipes;
     this.logisticsUpgrades = data.logisticsUpgrades;
+    this.policiesList = data.policies;
 
     this.renderShell();
   }
@@ -142,65 +160,67 @@ export class HudController {
   private renderShell(): void {
     this.container.innerHTML = '';
 
-    // 1. Top Stack (Topbar + Link Banner)
+    // 1. Top Stack (Minimal Single-Row Topbar + Onboarding Pill + Link Banner)
     const topStack = document.createElement('div');
     topStack.className = 'hud-top-stack';
 
     const topbar = document.createElement('header');
-    topbar.className = 'hud-topbar px-frame';
+    topbar.className = 'hud-topbar px-box';
 
-    const row1 = document.createElement('div');
-    row1.className = 'hud-top-row';
+    const metrics = document.createElement('div');
+    metrics.className = 'hud-top-metrics';
 
-    const cashBox = document.createElement('div');
-    cashBox.className = 'hud-cash-box';
+    const cashLine = document.createElement('div');
+    cashLine.className = 'hud-cash-line';
     this.cashValEl = document.createElement('span');
     this.cashValEl.className = 'hud-cash-val';
-    this.cashValEl.textContent = '$600';
+    this.cashValEl.textContent = '💰 $600';
     this.cashRateEl = document.createElement('span');
     this.cashRateEl.className = 'hud-cash-rate';
     this.cashRateEl.textContent = '+$0/s';
-    cashBox.append(this.cashValEl, this.cashRateEl);
+    cashLine.append(this.cashValEl, this.cashRateEl);
 
-    const powerBox = document.createElement('div');
-    powerBox.className = 'hud-power-box';
-    this.powerTextEl = document.createElement('div');
-    this.powerTextEl.className = 'hud-power-text';
-    this.powerTextEl.textContent = '⚡ 0/0W';
-    const powerTrack = document.createElement('div');
-    powerTrack.className = 'hud-progress-track';
-    this.powerFillEl = document.createElement('div');
-    this.powerFillEl.className = 'hud-progress-fill';
-    powerTrack.appendChild(this.powerFillEl);
-    powerBox.append(this.powerTextEl, powerTrack);
+    this.powerLineEl = document.createElement('div');
+    this.powerLineEl.className = 'hud-power-line';
+    this.powerLineEl.textContent = '⚡ 0/0W';
 
-    row1.append(cashBox, powerBox);
+    metrics.append(cashLine, this.powerLineEl);
 
-    const row2 = document.createElement('div');
-    row2.className = 'hud-top-actions';
-
+    const btns = document.createElement('div');
+    btns.className = 'hud-top-btns';
     this.logisticsBtn = this.makeBtn('🚚 1.0x', () => this.showLogisticsModal());
-    this.speedBtn = this.makeBtn('1x', () => this.callbacks.onToggleSpeed());
-    this.bgmBtn = this.makeBtn('🎵', () => this.callbacks.onToggleBgm());
-    this.bgmBtn.title = '切換背景音樂';
+    const ctrlBtn = this.makeBtn('📋 總控', () => this.showControlModal('market'));
+    const centerBtn = this.makeBtn('🎯', () => this.callbacks.onCenterCamera());
+    centerBtn.title = '置中鏡頭';
     this.sfxBtn = this.makeBtn('🔊', () => this.callbacks.onToggleSfx());
     this.sfxBtn.title = '切換音效';
-    const catalogBtn = this.makeBtn('📊 行情圖鑑', () => this.showCatalogModal());
 
-    row2.append(this.logisticsBtn, this.speedBtn, this.bgmBtn, this.sfxBtn, catalogBtn);
-    topbar.append(row1, row2);
+    btns.append(this.logisticsBtn, ctrlBtn, centerBtn, this.sfxBtn);
+    topbar.append(metrics, btns);
+
+    // Onboarding capsule
+    this.onboardingEl = document.createElement('div');
+    this.onboardingEl.className = 'hud-onboarding';
+    this.onboardingTextEl = document.createElement('span');
+    this.onboardingTextEl.className = 'hud-onboarding-text';
+    const skipBtn = document.createElement('button');
+    skipBtn.type = 'button';
+    skipBtn.className = 'hud-onboarding-skip';
+    skipBtn.textContent = '跳過';
+    skipBtn.addEventListener('click', () => this.callbacks.onSkipOnboarding());
+    this.onboardingEl.append(this.onboardingTextEl, skipBtn);
 
     // Link Mode Banner
     this.linkBannerEl = document.createElement('div');
     this.linkBannerEl.className = 'hud-link-banner';
     this.linkBannerTextEl = document.createElement('span');
     this.linkBannerTextEl.textContent = '🔗 選擇綠框目標建築建立輸送線';
-    const cancelLinkBtn = this.makeBtn('✕ 取消連線', () => this.callbacks.onCancelLinkMode(), 'is-danger');
+    const cancelLinkBtn = this.makeBtn('✕ 取消', () => this.callbacks.onCancelLinkMode(), 'is-danger');
     this.linkBannerEl.append(this.linkBannerTextEl, cancelLinkBtn);
 
-    topStack.append(topbar, this.linkBannerEl);
+    topStack.append(topbar, this.onboardingEl, this.linkBannerEl);
 
-    // 2. Bottom Drawers (Build & Inspector)
+    // 2. Bottom Drawers
     const bottomWrap = document.createElement('div');
     bottomWrap.style.display = 'flex';
     bottomWrap.style.flexDirection = 'column';
@@ -208,14 +228,14 @@ export class HudController {
     bottomWrap.style.pointerEvents = 'none';
 
     this.buildDrawerEl = document.createElement('section');
-    this.buildDrawerEl.className = 'hud-drawer px-frame';
+    this.buildDrawerEl.className = 'hud-drawer px-box';
 
     this.inspectorDrawerEl = document.createElement('section');
-    this.inspectorDrawerEl.className = 'hud-drawer px-frame';
+    this.inspectorDrawerEl.className = 'hud-drawer px-box';
 
     bottomWrap.append(this.buildDrawerEl, this.inspectorDrawerEl);
 
-    // 3. Shared Modal Backdrop (Logistics Tech & Market/Catalog)
+    // 3. Shared Modal Backdrop (Control Modal & Logistics Modal)
     this.modalBackdropEl = document.createElement('div');
     this.modalBackdropEl.className = 'hud-modal-backdrop';
     this.modalBackdropEl.addEventListener('click', (e) => {
@@ -225,27 +245,29 @@ export class HudController {
     });
 
     const modal = document.createElement('div');
-    modal.className = 'hud-modal px-frame-parchment';
+    modal.className = 'hud-modal px-box';
 
     const modalHeader = document.createElement('div');
     modalHeader.className = 'hud-modal-header';
     this.modalTitleEl = document.createElement('strong');
-    this.modalTitleEl.style.fontSize = '15px';
+    this.modalTitleEl.style.fontSize = '14px';
+    this.modalTitleEl.style.color = '#f5c342';
     const closeModalBtn = this.makeBtn('✕ 關閉', () => this.closeModal(), 'is-danger');
     modalHeader.append(this.modalTitleEl, closeModalBtn);
 
     this.modalTabsEl = document.createElement('div');
     this.modalTabsEl.className = 'hud-modal-tabs';
-    const tabDefs: { id: 'market' | 'items' | 'system'; label: string }[] = [
-      { id: 'market', label: '📈 行情' },
-      { id: 'items', label: '📖 圖鑑' },
+    const tabDefs: { id: 'market' | 'policy' | 'overview' | 'system'; label: string }[] = [
+      { id: 'market', label: '📈 訂單' },
+      { id: 'policy', label: '📜 政策' },
+      { id: 'overview', label: '🏭 總覽' },
       { id: 'system', label: '⚙️ 系統' },
     ];
     for (const td of tabDefs) {
       const btn = this.makeBtn(td.label, () => {
-        this.catalogTab = td.id;
+        this.controlTab = td.id;
         this.confirmResetArmed = false;
-        this.renderCatalogModalBody();
+        this.renderControlModalBody();
       });
       this.modalTabBtns[td.id] = btn;
       this.modalTabsEl.appendChild(btn);
@@ -300,39 +322,60 @@ export class HudController {
     return chip;
   }
 
-  public updateSnapshot(snapshot: GameSnapshot): void {
-    this.latestSnapshot = snapshot;
+  private getBuildingRecipeSummary(b: BuildingDef): string {
+    const r =
+      (b.defaultRecipeId && this.recipesList.find((x) => x.id === b.defaultRecipeId)) ||
+      this.recipesList.find((x) => x.buildingType === b.type);
+    if (!r) return b.description;
+    const ins = r.inputs.map((i) => this.itemsMap[i.itemId]?.name ?? i.itemId).join('+');
+    const outs = r.outputs.map((o) => this.itemsMap[o.itemId]?.name ?? o.itemId).join('+');
+    return ins ? `${ins} → ${outs}` : `產出 ${outs}`;
+  }
 
-    this.cashValEl.textContent = `$${formatCash(snapshot.cash)}`;
+  private calcFallbackUpgradeCost(building: BuildingInstance, def: BuildingDef, count: number): number {
+    if (this.callbacks.getMultiUpgradeCost) {
+      return this.callbacks.getMultiUpgradeCost(building, count);
+    }
+    let total = 0;
+    for (let i = 0; i < count; i++) {
+      total += Math.round(def.upgradeBaseCost * Math.pow(1.6, building.level + i - 1));
+    }
+    return total;
+  }
+
+  public updateSnapshot(
+    snapshot: GameSnapshot,
+    allBuildings?: Record<string, BuildingInstance>
+  ): void {
+    this.latestSnapshot = snapshot;
+    if (allBuildings) {
+      this.latestBuildings = allBuildings;
+    }
+
+    this.cashValEl.textContent = `💰 $${formatCash(snapshot.cash)}`;
     this.cashRateEl.textContent = `+$${snapshot.cashPerSec.toFixed(1)}/s`;
 
     const deficit = snapshot.powerUse > snapshot.powerGen;
-    this.powerTextEl.textContent = `⚡ ${snapshot.powerGen}/${snapshot.powerUse}W`;
-    this.powerTextEl.classList.toggle('is-deficit', deficit);
-
-    const ratio =
-      snapshot.powerUse <= 0
-        ? 100
-        : Math.min(100, Math.round((snapshot.powerGen / snapshot.powerUse) * 100));
-    this.powerFillEl.style.width = `${ratio}%`;
-    this.powerFillEl.classList.toggle('is-deficit', deficit);
+    this.powerLineEl.textContent = `⚡ ${snapshot.powerGen}/${snapshot.powerUse}W`;
+    this.powerLineEl.classList.toggle('is-deficit', deficit);
 
     this.logisticsBtn.textContent = `🚚 ${snapshot.transportSpeedMult.toFixed(1)}x`;
     this.logisticsBtn.classList.toggle('is-active', snapshot.fuelBoostActive);
 
-    this.speedBtn.textContent = `${snapshot.simSpeed}x`;
-    this.speedBtn.classList.toggle('is-active', snapshot.simSpeed === 2);
-
-    this.bgmBtn.classList.toggle('is-active', snapshot.bgmEnabled);
-    this.bgmBtn.textContent = snapshot.bgmEnabled ? '🎵' : '🔇';
-
+    this.sfxBtn.textContent = snapshot.sfxEnabled ? '🔊' : '🔇';
     this.sfxBtn.classList.toggle('is-active', snapshot.sfxEnabled);
-    this.sfxBtn.textContent = snapshot.sfxEnabled ? '🔊' : '🔈';
+
+    if (snapshot.onboarding && !snapshot.onboarding.done) {
+      this.onboardingTextEl.textContent = `新手引導 ${snapshot.onboarding.step}/4：${snapshot.onboarding.label}`;
+      this.onboardingEl.classList.add('is-visible');
+    } else {
+      this.onboardingEl.classList.remove('is-visible');
+    }
 
     if (this.activeModal === 'logistics') {
       this.renderLogisticsModalBody();
-    } else if (this.activeModal === 'catalog') {
-      this.renderCatalogModalBody();
+    } else if (this.activeModal === 'control') {
+      this.renderControlModalBody();
     }
   }
 
@@ -341,7 +384,7 @@ export class HudController {
       this.hideBuildDrawer();
       this.hideInspector();
       this.linkBannerTextEl.textContent = sourceName
-        ? `🔗 起點「${sourceName}」：請點選綠框目標建築`
+        ? `🔗 起點「${sourceName}」：點選綠框目標建築`
         : '🔗 請點選綠框目標建築建立輸送線';
     }
     this.linkBannerEl.classList.toggle('is-visible', active);
@@ -349,8 +392,18 @@ export class HudController {
 
   public showBuildDrawer(cell: TileCell, currentCash: number): void {
     this.hideInspector();
+    this.activeBuildCell = cell;
+    this.activeBuildCategory = cell.deposit === 'none' ? 'basic_process' : 'gather';
+    this.renderBuildDrawer(currentCash);
+    this.buildDrawerEl.classList.add('is-open');
+  }
+
+  private renderBuildDrawer(currentCash: number): void {
+    const cell = this.activeBuildCell;
+    if (!cell) return;
     this.buildDrawerEl.innerHTML = '';
 
+    // Header
     const header = document.createElement('div');
     header.className = 'hud-drawer-header';
 
@@ -360,70 +413,102 @@ export class HudController {
     h3.textContent = `${DEPOSIT_LABELS[cell.deposit]} (${cell.x}, ${cell.y})`;
     const sub = document.createElement('div');
     sub.className = 'hud-drawer-sub';
-    sub.textContent = '選擇下方可建造設施（點擊直接建造）';
+    sub.textContent = `可用資金 $${formatCash(currentCash)} · 點擊卡片直接建造`;
     titleWrap.append(h3, sub);
 
-    const closeBtn = this.makeBtn('✕', () => this.hideBuildDrawer());
-    header.append(titleWrap, closeBtn);
+    header.append(titleWrap, this.makeBtn('✕', () => this.hideBuildDrawer()));
     this.buildDrawerEl.appendChild(header);
 
-    const eligible = this.buildingsList.filter((b) => {
-      if (b.isTradeCenter) return false;
-      if (cell.deposit === 'none') {
-        return b.allowedDeposits.length === 0 || b.allowedDeposits.includes('none');
-      }
-      return b.allowedDeposits.includes(cell.deposit);
-    });
+    // 5 Category Tabs
+    const tabs = document.createElement('div');
+    tabs.className = 'hud-cat-tabs';
+    for (const cat of BUILD_CATEGORIES) {
+      const btn = this.makeBtn(
+        cat.label,
+        () => {
+          this.activeBuildCategory = cat.id;
+          this.renderBuildDrawer(this.latestSnapshot?.cash ?? currentCash);
+        },
+        cat.id === this.activeBuildCategory ? 'is-active' : ''
+      );
+      tabs.appendChild(btn);
+    }
+    this.buildDrawerEl.appendChild(tabs);
 
-    if (eligible.length === 0) {
+    // Filtered Buildings for Category
+    const inCat = this.buildingsList.filter(
+      (b) => !b.isTradeCenter && b.category === this.activeBuildCategory
+    );
+
+    const isCompatible = (b: BuildingDef): boolean => {
+      if (b.allowedDeposits.length === 0) return true;
+      return b.allowedDeposits.includes(cell.deposit);
+    };
+
+    // Sort compatible buildings first
+    const sorted = [...inCat].sort((a, b) => Number(isCompatible(b)) - Number(isCompatible(a)));
+
+    if (sorted.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'hud-drawer-sub';
-      empty.textContent = '此地形目前無可建造的設施。';
+      empty.textContent = '此分類目前無建築項目。';
       this.buildDrawerEl.appendChild(empty);
-    } else {
-      const grid = document.createElement('div');
-      grid.className = 'hud-build-grid';
-
-      for (const b of eligible) {
-        const card = document.createElement('button');
-        card.type = 'button';
-        card.className = 'hud-build-card';
-        card.disabled = currentCash < b.buildCost;
-
-        const img = this.createBuildingImg(b.type);
-        const info = document.createElement('div');
-        info.className = 'hud-build-info';
-
-        const nameEl = document.createElement('div');
-        nameEl.className = 'hud-build-name';
-        nameEl.textContent = b.name;
-
-        const metaEl = document.createElement('div');
-        metaEl.className = 'hud-build-meta';
-        const pwr =
-          b.powerDemand < 0
-            ? `+${Math.abs(b.powerDemand)}W`
-            : b.powerDemand > 0
-              ? `-${b.powerDemand}W`
-              : '0W';
-        metaEl.textContent = `$${b.buildCost} · ${pwr}`;
-
-        info.append(nameEl, metaEl);
-        card.append(img, info);
-
-        card.addEventListener('click', () => {
-          this.callbacks.onBuildAt(cell.x, cell.y, b.type);
-        });
-
-        grid.appendChild(card);
-      }
-      this.buildDrawerEl.appendChild(grid);
+      return;
     }
 
-    this.buildDrawerEl.classList.add('is-open');
+    const grid = document.createElement('div');
+    grid.className = 'hud-build-grid';
+
+    for (const b of sorted) {
+      const compat = isCompatible(b);
+      const affordable = currentCash >= b.buildCost;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'hud-build-card';
+      if (!affordable) card.classList.add('is-unaffordable');
+      card.disabled = !compat || !affordable;
+
+      const img = this.createBuildingImg(b.type);
+      const info = document.createElement('div');
+      info.className = 'hud-build-info';
+
+      const nameEl = document.createElement('div');
+      nameEl.className = 'hud-build-name';
+      nameEl.textContent = b.name;
+
+      const costEl = document.createElement('div');
+      costEl.className = affordable ? 'hud-build-cost' : 'hud-build-cost is-short';
+      const pwr =
+        b.powerDemand < 0
+          ? `+${Math.abs(b.powerDemand)}W`
+          : b.powerDemand > 0
+            ? `-${b.powerDemand}W`
+            : '0W';
+      costEl.textContent = `$${formatCash(b.buildCost)} · ${pwr}`;
+
+      const metaEl = document.createElement('div');
+      metaEl.className = 'hud-build-meta';
+      metaEl.textContent = compat
+        ? this.getBuildingRecipeSummary(b)
+        : cell.deposit === 'none'
+          ? '需對應原料格'
+          : '需草地空地';
+
+      info.append(nameEl, costEl, metaEl);
+      card.append(img, info);
+
+      card.addEventListener('click', () => {
+        this.callbacks.onBuildAt(cell.x, cell.y, b.type);
+      });
+
+      grid.appendChild(card);
+    }
+
+    this.buildDrawerEl.appendChild(grid);
   }
 
   public hideBuildDrawer(): void {
+    this.activeBuildCell = null;
     this.buildDrawerEl.classList.remove('is-open');
   }
 
@@ -436,6 +521,7 @@ export class HudController {
   ): void {
     this.hideBuildDrawer();
     this.inspectedBuildingId = building.id;
+    this.latestBuildings = allBuildings;
     this.inspectorDrawerEl.innerHTML = '';
 
     // Header
@@ -452,7 +538,7 @@ export class HudController {
     h3.textContent = `${def.name} Lv.${building.level}`;
     const sub = document.createElement('div');
     sub.className = 'hud-drawer-sub';
-    sub.textContent = `座標 (${building.x}, ${building.y}) · ${def.description}`;
+    sub.textContent = `(${building.x}, ${building.y}) · ${def.description}`;
     titleText.append(h3, sub);
     titleWrap.appendChild(titleText);
 
@@ -464,73 +550,70 @@ export class HudController {
     const badge = document.createElement('span');
     badge.className = `hud-status-badge status-${building.status}`;
     badge.textContent = STATUS_LABELS[building.status];
-    rightBox.appendChild(badge);
-    rightBox.appendChild(this.makeBtn('✕', () => this.hideInspector()));
+    rightBox.append(badge, this.makeBtn('✕', () => this.hideInspector()));
 
     header.append(titleWrap, rightBox);
     this.inspectorDrawerEl.appendChild(header);
 
-    // Stats Pills (Speed, Adjacency, Power)
-    const statsRow = document.createElement('div');
-    statsRow.className = 'hud-stat-pills';
-
+    // Primary Action Row: +1, +5, Link
+    const upg1Cost = this.calcFallbackUpgradeCost(building, def, 1);
+    const upg5Cost = this.calcFallbackUpgradeCost(building, def, 5);
     const curMult = calcLevelMult(building.level);
     const nextMult = calcLevelMult(building.level + 1);
-    const speedPill = document.createElement('span');
-    speedPill.className = 'hud-stat-pill';
-    speedPill.textContent = `產速 ×${curMult.toFixed(2)}`;
-    statsRow.appendChild(speedPill);
 
-    const adjPct = Math.round(building.adjacencyBonus * 100);
-    const adjPill = document.createElement('span');
-    adjPill.className = adjPct > 0 ? 'hud-stat-pill is-bonus' : 'hud-stat-pill';
-    adjPill.textContent = `相鄰加成 +${adjPct}%`;
-    statsRow.appendChild(adjPill);
-
-    const pwrPill = document.createElement('span');
-    pwrPill.className = 'hud-stat-pill';
-    pwrPill.textContent = `電力效率 ${Math.round(building.powerEfficiency * 100)}%`;
-    statsRow.appendChild(pwrPill);
-
-    this.inspectorDrawerEl.appendChild(statsRow);
-
-    // Primary Action Row (Upgrade, Link, Demolish)
     const actionRow = document.createElement('div');
     actionRow.className = 'hud-action-row';
 
-    const upgCost = this.callbacks.getUpgradeCost
-      ? this.callbacks.getUpgradeCost(building, def)
-      : Math.round(def.upgradeBaseCost * Math.pow(1.6, building.level - 1));
-    const upgBtn = this.makeBtn(
-      `⬆ 升級 Lv.${building.level + 1} ($${formatCash(upgCost)} · ×${nextMult.toFixed(1)})`,
-      () => this.callbacks.onUpgradeBuilding(building.id),
+    const upg1Btn = this.makeBtn(
+      `⬆ 升級+1 ($${formatCash(upg1Cost)})`,
+      () => this.callbacks.onUpgradeBuilding(building.id, 1),
       'is-confirm'
     );
-    upgBtn.disabled = currentCash < upgCost;
-    actionRow.appendChild(upgBtn);
+    upg1Btn.disabled = currentCash < upg1Cost;
+    actionRow.appendChild(upg1Btn);
+
+    const upg5Btn = this.makeBtn(
+      `⬆ +5 ($${formatCash(upg5Cost)})`,
+      () => this.callbacks.onUpgradeBuilding(building.id, 5),
+      'is-confirm'
+    );
+    upg5Btn.disabled = currentCash < upg5Cost;
+    actionRow.appendChild(upg5Btn);
 
     if (!def.isTradeCenter) {
       const linkBtn = this.makeBtn(
         '🔗 建立輸送線',
         () => this.callbacks.onStartLinkMode(building.id),
-        'is-link'
+        'is-primary'
       );
       actionRow.appendChild(linkBtn);
-
-      const delBtn = this.makeBtn(
-        '🗑️ 拆除',
-        () => {
-          this.callbacks.onDemolishBuilding(building.id);
-          this.hideInspector();
-        },
-        'is-danger'
-      );
-      actionRow.appendChild(delBtn);
     }
 
     this.inspectorDrawerEl.appendChild(actionRow);
 
-    // Recipe Progress & Switcher
+    // Stats Pills
+    const statsRow = document.createElement('div');
+    statsRow.className = 'hud-stat-pills';
+
+    const speedPill = document.createElement('span');
+    speedPill.className = 'hud-stat-pill';
+    speedPill.textContent = `產速 ×${curMult.toFixed(2)} → ×${nextMult.toFixed(2)}`;
+    statsRow.appendChild(speedPill);
+
+    const adjPct = Math.round(building.adjacencyBonus * 100);
+    const adjPill = document.createElement('span');
+    adjPill.className = adjPct > 0 ? 'hud-stat-pill is-bonus' : 'hud-stat-pill';
+    adjPill.textContent = `相鄰 +${adjPct}%`;
+    statsRow.appendChild(adjPill);
+
+    const pwrPill = document.createElement('span');
+    pwrPill.className = 'hud-stat-pill';
+    pwrPill.textContent = `電力 ${Math.round(building.powerEfficiency * 100)}%`;
+    statsRow.appendChild(pwrPill);
+
+    this.inspectorDrawerEl.appendChild(statsRow);
+
+    // Active Recipe Progress & Switcher
     const bRecipes = this.recipesList.filter((r) => r.buildingType === building.type);
     const activeRecipe = bRecipes.find((r) => r.id === building.recipeId);
     if (activeRecipe) {
@@ -542,7 +625,7 @@ export class HudController {
           : 0;
       const lbl = document.createElement('div');
       lbl.className = 'hud-section-label';
-      lbl.textContent = `生產進度：${activeRecipe.name} (${pct}%)`;
+      lbl.textContent = `目前配方：${activeRecipe.name} (${pct}%)`;
       const track = document.createElement('div');
       track.className = 'hud-progress-track';
       const fill = document.createElement('div');
@@ -636,7 +719,7 @@ export class HudController {
     ioBox.appendChild(ioGrid);
     this.inspectorDrawerEl.appendChild(ioBox);
 
-    // Connected Supply Links
+    // Supply Links List
     const relatedLinks = links.filter(
       (l) => l.fromId === building.id || l.toId === building.id
     );
@@ -645,7 +728,7 @@ export class HudController {
       linkBox.className = 'hud-section-box';
       const lbl = document.createElement('div');
       lbl.className = 'hud-section-label';
-      lbl.textContent = `輸送線列表 (${relatedLinks.length})`;
+      lbl.textContent = `輸送線清單 (${relatedLinks.length})`;
       linkBox.appendChild(lbl);
 
       for (const l of relatedLinks) {
@@ -657,14 +740,31 @@ export class HudController {
         const itemName = this.itemsMap[l.itemId]?.name ?? l.itemId;
         const txt = document.createElement('span');
         txt.textContent = isOut
-          ? `➡ 送往 ${peerName} (${itemName}, ${l.distance.toFixed(1)}格)`
-          : `⬅ 來自 ${peerName} (${itemName})`;
-        const cutBtn = this.makeBtn('✕ 斷開', () => this.callbacks.onRemoveLink(l.id), 'is-danger');
+          ? `➡ ${peerName} (${itemName}, ${l.distance.toFixed(1)}格)`
+          : `⬅ ${peerName} (${itemName})`;
+        const cutBtn = this.makeBtn('✕', () => this.callbacks.onRemoveLink(l.id), 'is-danger');
         row.append(txt, cutBtn);
         linkBox.appendChild(row);
       }
 
       this.inspectorDrawerEl.appendChild(linkBox);
+    }
+
+    // Demolish Footer (with 50% refund)
+    if (!def.isTradeCenter) {
+      const refund = this.callbacks.getDemolishRefund
+        ? this.callbacks.getDemolishRefund(building)
+        : Math.round(def.buildCost * 0.5);
+      const delBtn = this.makeBtn(
+        `🗑️ 拆除建築 (退還 50%: $${formatCash(refund)})`,
+        () => {
+          this.callbacks.onDemolishBuilding(building.id);
+          this.hideInspector();
+        },
+        'is-danger'
+      );
+      delBtn.style.width = '100%';
+      this.inspectorDrawerEl.appendChild(delBtn);
     }
 
     this.inspectorDrawerEl.classList.add('is-open');
@@ -687,13 +787,14 @@ export class HudController {
     this.renderLogisticsModalBody();
   }
 
-  public showCatalogModal(): void {
-    this.activeModal = 'catalog';
-    this.modalTitleEl.textContent = '📊 市場行情與物資圖鑑';
+  public showControlModal(tab: 'market' | 'policy' | 'overview' | 'system' = 'market'): void {
+    this.activeModal = 'control';
+    this.controlTab = tab;
+    this.modalTitleEl.textContent = '📋 島嶼總控中心';
     this.modalTabsEl.style.display = 'grid';
     this.confirmResetArmed = false;
     this.modalBackdropEl.classList.add('is-open');
-    this.renderCatalogModalBody();
+    this.renderControlModalBody();
   }
 
   public closeModal(): void {
@@ -708,13 +809,13 @@ export class HudController {
     const curLvl = snap?.logisticsLevel ?? 1;
     const cash = snap?.cash ?? 0;
 
-    // Fuel Boost Pool Card
     const fuelCard = document.createElement('div');
-    fuelCard.className = 'hud-tech-card';
+    fuelCard.className = 'hud-modal-card is-highlight';
     const fuelTitle = document.createElement('strong');
     fuelTitle.textContent = `⛽ 燃料加速池：${Math.floor(snap?.fuelPool ?? 0)} 單位`;
     const fuelDesc = document.createElement('div');
-    fuelDesc.textContent = '開啟後消耗煤炭/木炭為全島輸送線提供 +50% 額外運速！';
+    fuelDesc.className = 'hud-drawer-sub';
+    fuelDesc.textContent = '開啟後消耗煤炭為全島輸送線提供 +50% 額外運速！';
     const fuelBtn = this.makeBtn(
       snap?.fuelBoostActive ? '🔥 燃料加速：開啟中（點擊關閉）' : '⛽ 開啟燃料加速 (+50% 運速)',
       () => this.callbacks.onToggleFuelBoost(),
@@ -723,22 +824,17 @@ export class HudController {
     fuelCard.append(fuelTitle, fuelDesc, fuelBtn);
     this.modalBodyEl.appendChild(fuelCard);
 
-    // Logistics Tech Tiers
     for (const upg of this.logisticsUpgrades) {
       const card = document.createElement('div');
-      card.className = 'hud-tech-card';
-      if (upg.level === curLvl) card.classList.add('is-current');
-      if (upg.level < curLvl) card.classList.add('is-done');
+      card.className = 'hud-modal-card';
+      if (upg.level === curLvl) card.classList.add('is-highlight');
 
       const head = document.createElement('div');
-      head.style.display = 'flex';
-      head.style.justifyContent = 'space-between';
       head.style.fontWeight = '700';
       head.textContent = `Lv.${upg.level} ${upg.name} (×${upg.speedMult.toFixed(1)} 運速 · 載量 ${upg.capacity})`;
-
       const desc = document.createElement('div');
+      desc.className = 'hud-drawer-sub';
       desc.textContent = upg.description;
-
       card.append(head, desc);
 
       if (upg.level === curLvl + 1) {
@@ -755,22 +851,50 @@ export class HudController {
     }
   }
 
-  private renderCatalogModalBody(): void {
-    for (const key of ['market', 'items', 'system'] as const) {
-      this.modalTabBtns[key].classList.toggle('is-active', this.catalogTab === key);
+  private renderControlModalBody(): void {
+    for (const key of ['market', 'policy', 'overview', 'system'] as const) {
+      this.modalTabBtns[key].classList.toggle('is-active', this.controlTab === key);
     }
 
     this.modalBodyEl.innerHTML = '';
     const snap = this.latestSnapshot;
 
-    if (this.catalogTab === 'market') {
+    if (this.controlTab === 'market') {
+      // 1. Active Contract
+      const contract = snap?.activeContract;
+      if (contract) {
+        const cCard = document.createElement('div');
+        cCard.className = 'hud-modal-card is-highlight';
+        const item = this.itemsMap[contract.itemId];
+        const title = document.createElement('strong');
+        title.style.color = '#f5c342';
+        title.textContent = `📜 商會委託訂單：${item?.name ?? contract.itemId}`;
+        const info = document.createElement('div');
+        info.textContent = `進度：${contract.delivered} / ${contract.targetAmount} · 獎金 +$${formatCash(contract.rewardCash)}`;
+        const track = document.createElement('div');
+        track.className = 'hud-progress-track';
+        const fill = document.createElement('div');
+        fill.className = 'hud-progress-fill';
+        const pct = Math.min(100, Math.round((contract.delivered / contract.targetAmount) * 100));
+        fill.style.width = `${pct}%`;
+        track.appendChild(fill);
+        cCard.append(title, info, track);
+        this.modalBodyEl.appendChild(cCard);
+      }
+
+      // 2. Market List (Hot items first)
+      const hotSet = new Set(snap?.hotItemIds ?? []);
       const mults = snap?.marketMultipliers ?? {};
-      const items = Object.values(this.itemsMap);
-      for (const item of items) {
-        const mult = mults[item.id] ?? 1.0;
+      const sortedItems = Object.values(this.itemsMap).sort(
+        (a, b) => Number(hotSet.has(b.id)) - Number(hotSet.has(a.id))
+      );
+
+      for (const item of sortedItems) {
+        const isHot = hotSet.has(item.id);
+        const mult = (mults[item.id] ?? 1.0) * (isHot ? 1.35 : 1.0);
         const price = Math.round(item.basePrice * mult);
         const row = document.createElement('div');
-        row.className = 'hud-market-row';
+        row.className = 'hud-list-row';
 
         const left = document.createElement('div');
         left.style.display = 'flex';
@@ -783,15 +907,17 @@ export class HudController {
         const name = document.createElement('strong');
         name.textContent = item.name;
         left.append(img, name);
+        if (isHot) {
+          const hot = document.createElement('span');
+          hot.className = 'hud-hot-badge';
+          hot.textContent = '🔥 +35%';
+          left.appendChild(hot);
+        }
 
         const right = document.createElement('div');
-        right.style.textAlign = 'right';
-        const priceEl = document.createElement('span');
-        priceEl.textContent = `$${price} `;
-        const multEl = document.createElement('span');
-        multEl.className = mult >= 1 ? 'hud-mult-up' : 'hud-mult-down';
-        multEl.textContent = `(×${mult.toFixed(2)})`;
-        right.append(priceEl, multEl);
+        right.style.color = mult >= 1 ? '#4ade80' : '#f87171';
+        right.style.fontWeight = '700';
+        right.textContent = `$${price} (×${mult.toFixed(2)})`;
 
         row.append(left, right);
         this.modalBodyEl.appendChild(row);
@@ -799,38 +925,84 @@ export class HudController {
       return;
     }
 
-    if (this.catalogTab === 'items') {
-      const items = Object.values(this.itemsMap);
-      if (!this.selectedItemId && items.length > 0) {
-        this.selectedItemId = items[0].id;
-      }
-      for (const item of items) {
-        const row = document.createElement('div');
-        row.className = 'hud-market-row';
-        row.style.cursor = 'pointer';
-        if (item.id === this.selectedItemId) {
-          row.style.background = '#ffd88a';
+    if (this.controlTab === 'policy') {
+      const unlocked = new Set(snap?.unlockedPolicies ?? []);
+      const active = new Set(snap?.activePolicies ?? []);
+      const cash = snap?.cash ?? 0;
+
+      for (const p of this.policiesList) {
+        const isUnlocked = unlocked.has(p.id);
+        const isActive = active.has(p.id);
+
+        const card = document.createElement('div');
+        card.className = isActive ? 'hud-modal-card is-active-policy' : 'hud-modal-card';
+
+        const head = document.createElement('div');
+        head.style.display = 'flex';
+        head.style.justifyContent = 'space-between';
+        head.style.fontWeight = '700';
+        const title = document.createElement('span');
+        title.textContent = p.name;
+        const tag = document.createElement('span');
+        tag.style.color = '#38bdf8';
+        tag.textContent = p.effectTag;
+        head.append(title, tag);
+
+        const desc = document.createElement('div');
+        desc.className = 'hud-drawer-sub';
+        desc.textContent = p.description;
+
+        const btn = this.makeBtn(
+          !isUnlocked
+            ? `🔓 解鎖政策 ($${formatCash(p.unlockCost)})`
+            : isActive
+              ? '✔ 政策啟用中（點擊停用）'
+              : '啟用政策',
+          () => this.callbacks.onTogglePolicy(p.id),
+          isActive ? 'is-confirm' : !isUnlocked ? 'is-primary' : ''
+        );
+        if (!isUnlocked && cash < p.unlockCost) {
+          btn.disabled = true;
         }
+
+        card.append(head, desc, btn);
+        this.modalBodyEl.appendChild(card);
+      }
+      return;
+    }
+
+    if (this.controlTab === 'overview') {
+      const list = Object.values(this.latestBuildings);
+      if (list.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'hud-drawer-sub';
+        empty.textContent = '尚無建築資訊。';
+        this.modalBodyEl.appendChild(empty);
+        return;
+      }
+
+      for (const b of list) {
+        const def = this.buildingsMap[b.type];
+        const row = document.createElement('div');
+        row.className = 'hud-list-row is-clickable';
 
         const left = document.createElement('div');
         left.style.display = 'flex';
         left.style.alignItems = 'center';
         left.style.gap = '6px';
-        const img = document.createElement('img');
-        img.className = 'px-icon-img';
-        img.src = getItemIconDataUrl(item.id, item.color, item.accentColor);
-        img.alt = item.name;
-        const info = document.createElement('div');
-        info.innerHTML = `<strong>${item.name}</strong><div style="font-size:10px">${item.description}</div>`;
-        left.append(img, info);
+        left.appendChild(this.createBuildingImg(b.type));
+        const txt = document.createElement('div');
+        txt.innerHTML = `<strong>${def?.name ?? b.type} Lv.${b.level}</strong><div class="hud-drawer-sub">(${b.x}, ${b.y}) · 產速 ×${calcLevelMult(b.level).toFixed(1)}</div>`;
+        left.appendChild(txt);
 
-        const price = document.createElement('span');
-        price.textContent = `基準 $${item.basePrice}`;
+        const badge = document.createElement('span');
+        badge.className = `hud-status-badge status-${b.status}`;
+        badge.textContent = STATUS_LABELS[b.status];
 
-        row.append(left, price);
+        row.append(left, badge);
         row.addEventListener('click', () => {
-          this.selectedItemId = item.id;
-          this.renderCatalogModalBody();
+          this.closeModal();
+          this.callbacks.onFocusBuilding(b.id);
         });
         this.modalBodyEl.appendChild(row);
       }
@@ -838,19 +1010,40 @@ export class HudController {
     }
 
     // System tab
-    const sysCard = document.createElement('div');
-    sysCard.className = 'hud-tech-card';
-    sysCard.innerHTML = `
-      <strong>🏝️ 島嶼統計</strong>
-      <div>總收益：$${formatCash(snap?.totalEarned ?? 0)}</div>
-      <div>已建建築：${snap?.buildingCount ?? 0} 座 · 輸送線：${snap?.linkCount ?? 0} 條</div>
+    const statCard = document.createElement('div');
+    statCard.className = 'hud-modal-card';
+    statCard.innerHTML = `
+      <strong>🏝️ 島嶼資產統計</strong>
+      <div>公司估值：$${formatCash(snap?.valuation ?? 0)}</div>
+      <div>累計收益：$${formatCash(snap?.totalEarned ?? 0)}</div>
+      <div>建築數量：${snap?.buildingCount ?? 0} 座 · 輸送線：${snap?.linkCount ?? 0} 條</div>
     `;
+    this.modalBodyEl.appendChild(statCard);
+
+    const ctrlCard = document.createElement('div');
+    ctrlCard.className = 'hud-modal-card';
+
+    const bgmBtn = this.makeBtn(
+      snap?.bgmEnabled ? '🎵 背景音樂：開啟' : '🔇 背景音樂：關閉',
+      () => this.callbacks.onToggleBgm(),
+      snap?.bgmEnabled ? 'is-active' : ''
+    );
+    const sfxBtn = this.makeBtn(
+      snap?.sfxEnabled ? '🔊 互動音效：開啟' : '🔈 互動音效：關閉',
+      () => this.callbacks.onToggleSfx(),
+      snap?.sfxEnabled ? 'is-active' : ''
+    );
+    const spdBtn = this.makeBtn(
+      `⏩ 模擬速度：${snap?.simSpeed ?? 1}x（點擊切換）`,
+      () => this.callbacks.onToggleSpeed(),
+      snap?.simSpeed === 2 ? 'is-active' : ''
+    );
     const resetBtn = this.makeBtn(
       this.confirmResetArmed ? '⚠ 再次點擊確認重置存檔' : '🗑️ 重置島嶼存檔',
       () => {
         if (!this.confirmResetArmed) {
           this.confirmResetArmed = true;
-          this.renderCatalogModalBody();
+          this.renderControlModalBody();
           return;
         }
         this.confirmResetArmed = false;
@@ -859,8 +1052,9 @@ export class HudController {
       },
       'is-danger'
     );
-    sysCard.appendChild(resetBtn);
-    this.modalBodyEl.appendChild(sysCard);
+
+    ctrlCard.append(bgmBtn, sfxBtn, spdBtn, resetBtn);
+    this.modalBodyEl.appendChild(ctrlCard);
   }
 
   public showToast(msg: string, durationMs = 2600): void {

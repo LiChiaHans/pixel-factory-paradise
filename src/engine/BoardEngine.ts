@@ -1,12 +1,14 @@
 import { BUILDINGS } from '../data/buildings';
 import { ITEMS } from '../data/items';
-import { LOGISTICS_UPGRADES, RECIPES } from '../data/recipes';
+import { LOGISTICS_UPGRADES, POLICIES, RECIPES } from '../data/recipes';
 import {
   BuildingInstance,
   BuildingType,
+  ContractOrder,
   DepositType,
   FloatingText,
   GameSnapshot,
+  OnboardingState,
   SupplyLink,
   TileCell,
 } from '../types';
@@ -27,6 +29,10 @@ interface SavedV2State {
   lastSavedAt: number;
   buildings: BuildingInstance[];
   links: SupplyLink[];
+  unlockedPolicies?: string[];
+  activePolicies?: string[];
+  activeContract?: ContractOrder | null;
+  onboardingSkipped?: boolean;
 }
 
 export class BoardEngine {
@@ -47,14 +53,21 @@ export class BoardEngine {
   public bgmEnabled = true;
   public sfxEnabled = true;
   public marketMultipliers: Record<string, number> = {};
+  public hotItemIds: string[] = [];
+  public unlockedPolicies: string[] = [];
+  public activePolicies: string[] = [];
+  public activeContract: ContractOrder | null = null;
+  public onboardingSkipped = false;
   public lastSavedAt = Date.now();
 
   public onCoinEarned?: (amount: number, x: number, y: number) => void;
+  public onContractCompleted?: (contract: ContractOrder) => void;
 
   private nextBuildingId = 1;
   private nextLinkId = 1;
   private nextPacketId = 1;
   private nextFloatId = 1;
+  private nextContractId = 1;
 
   private recentEarningsWindow: { time: number; amount: number }[] = [];
   private simTime = 0;
@@ -70,6 +83,38 @@ export class BoardEngine {
     for (const id of Object.keys(ITEMS)) {
       this.marketMultipliers[id] = 1.0;
     }
+    this.refreshHotItems();
+  }
+
+  private refreshHotItems(): void {
+    const pool = ['salmon', 'wheat', 'wood_log', 'plank', 'flour', 'bread', 'smoked_salmon', 'iron_ingot', 'apple_pie', 'salmon_sushi'];
+    const picked: string[] = [];
+    while (picked.length < 3 && pool.length > 0) {
+      const idx = Math.floor(Math.random() * pool.length);
+      picked.push(pool.splice(idx, 1)[0]);
+    }
+    this.hotItemIds = picked;
+  }
+
+  private generateContract(): ContractOrder {
+    const tier = this.buildings.size <= 3 ? 0 : this.buildings.size <= 7 ? 1 : 2;
+    const pools = [
+      ['wood_log', 'wheat', 'salmon', 'stone'],
+      ['plank', 'flour', 'smoked_salmon', 'stone_brick', 'bread'],
+      ['iron_ingot', 'salmon_sushi', 'apple_pie', 'cotton_cloth', 'brass_ingot'],
+    ];
+    const candidates = pools[tier];
+    const itemId = candidates[Math.floor(Math.random() * candidates.length)];
+    const targetAmount = tier === 0 ? 10 : tier === 1 ? 15 : 20;
+    const itemPrice = ITEMS[itemId]?.basePrice ?? 15;
+    const rewardCash = Math.round(itemPrice * targetAmount * 1.6 + 100);
+    return {
+      id: `c_${this.nextContractId++}`,
+      itemId,
+      targetAmount,
+      delivered: 0,
+      rewardCash,
+    };
   }
 
   public generateBoard(): void {
@@ -82,7 +127,6 @@ export class BoardEngine {
       this.tiles.push(row);
     }
 
-    // Coastal water & fish spots along outer edges (especially South & West)
     const waterCoords: [number, number, DepositType][] = [
       [0, 12, 'fish_spot'], [1, 12, 'water'], [2, 13, 'fish_spot'], [3, 13, 'water'],
       [4, 13, 'fish_spot'], [5, 13, 'water'], [0, 13, 'water'], [1, 13, 'water'],
@@ -93,7 +137,6 @@ export class BoardEngine {
       this.tiles[y][x].deposit = dep;
     }
 
-    // Fertile crops (central-south & west plains)
     const fertileCoords: [number, number][] = [
       [3, 8], [4, 8], [4, 9], [5, 9], [7, 9], [8, 9], [8, 10], [3, 10],
     ];
@@ -101,7 +144,6 @@ export class BoardEngine {
       this.tiles[y][x].deposit = 'fertile_crop';
     }
 
-    // Tropical Fruit Groves (east & south-east)
     const fruitCoords: [number, number][] = [
       [9, 8], [10, 8], [10, 9], [11, 9], [11, 10],
     ];
@@ -109,7 +151,6 @@ export class BoardEngine {
       this.tiles[y][x].deposit = 'fruit_grove';
     }
 
-    // Pasture lands (south-central)
     const pastureCoords: [number, number][] = [
       [5, 11], [6, 11], [7, 11], [9, 11],
     ];
@@ -117,13 +158,13 @@ export class BoardEngine {
       this.tiles[y][x].deposit = 'pasture_land';
     }
 
-    // Forest & Bamboo (north-west & mid-west)
     const forestCoords: [number, number][] = [
       [1, 2], [2, 2], [2, 3], [3, 3], [1, 4], [2, 4],
     ];
     for (const [x, y] of forestCoords) {
       this.tiles[y][x].deposit = 'forest';
     }
+
     const bambooCoords: [number, number][] = [
       [3, 1], [4, 1], [4, 2], [5, 2],
     ];
@@ -131,7 +172,6 @@ export class BoardEngine {
       this.tiles[y][x].deposit = 'bamboo_grove';
     }
 
-    // Stone, Coal, Iron, Copper, Gold, Mana (north & north-east highlands)
     const oreCoords: [number, number, DepositType][] = [
       [6, 1, 'stone_ore'], [7, 1, 'stone_ore'], [7, 2, 'stone_ore'],
       [8, 1, 'coal_ore'], [9, 1, 'coal_ore'], [9, 2, 'coal_ore'],
@@ -159,10 +199,13 @@ export class BoardEngine {
     this.fuelBoostActive = false;
     this.logisticsLevel = 1;
     this.simSpeed = 1;
+    this.unlockedPolicies = [];
+    this.activePolicies = [];
+    this.onboardingSkipped = false;
     this.recentEarningsWindow = [];
     this.initMarket();
+    this.activeContract = this.generateContract();
 
-    // Only central Trade Center at (6, 6) — player builds the first factory lines!
     this.placeBuildingInternal('trade_center', 6, 6, 1);
     this.recomputeAdjacencyAndPower();
     this.saveToStorage();
@@ -237,41 +280,88 @@ export class BoardEngine {
     return inst;
   }
 
-  public getUpgradeCost(b: BuildingInstance): number {
+  public getMultiUpgradeCost(b: BuildingInstance, count: number): number {
     const def = BUILDINGS[b.type];
-    return Math.round(def.upgradeBaseCost * Math.pow(1.45, b.level - 1));
+    let sum = 0;
+    for (let i = 0; i < count; i++) {
+      sum += Math.round(def.upgradeBaseCost * Math.pow(1.45, b.level - 1 + i));
+    }
+    return sum;
+  }
+
+  public getUpgradeCost(b: BuildingInstance): number {
+    return this.getMultiUpgradeCost(b, 1);
+  }
+
+  public getBuildingTotalInvested(b: BuildingInstance): number {
+    const def = BUILDINGS[b.type];
+    let sum = def.buildCost;
+    for (let lvl = 1; lvl < b.level; lvl++) {
+      sum += Math.round(def.upgradeBaseCost * Math.pow(1.45, lvl - 1));
+    }
+    return sum;
   }
 
   public getProductionSpeedMult(b: BuildingInstance): number {
     const base = 1 + (b.level - 1) * 0.4;
-    const milestone = Math.pow(1.5, Math.floor(b.level / 5));
+    const milestoneFactor = this.activePolicies.includes('milestone_plus') ? 2.0 : 1.5;
+    const milestone = Math.pow(milestoneFactor, Math.floor(b.level / 5));
     return base * milestone * (1 + b.adjacencyBonus) * b.powerEfficiency;
   }
 
-  public upgradeBuilding(buildingId: string): { ok: boolean; reason?: string } {
+  public upgradeBuilding(buildingId: string, levels: 1 | 5 = 1): { ok: boolean; reason?: string } {
     const b = this.buildings.get(buildingId);
     if (!b) return { ok: false, reason: '找不到建築' };
-    const cost = this.getUpgradeCost(b);
+    const cost = this.getMultiUpgradeCost(b, levels);
     if (this.cash < cost) return { ok: false, reason: `金幣不足（需要 $${cost}）` };
     this.cash -= cost;
-    b.level += 1;
+    b.level += levels;
     this.recomputeAdjacencyAndPower();
     this.saveToStorage();
     return { ok: true };
   }
 
-  public demolishBuilding(buildingId: string): boolean {
+  public demolishBuilding(buildingId: string): number {
     const b = this.buildings.get(buildingId);
-    if (!b || b.type === 'trade_center') return false;
-    const def = BUILDINGS[b.type];
-    // Refund 50% of build cost
-    this.cash += Math.round(def.buildCost * 0.5);
+    if (!b || b.type === 'trade_center') return 0;
+    const refund = Math.round(this.getBuildingTotalInvested(b) * 0.5);
+    this.cash += refund;
     this.tiles[b.y][b.x].buildingId = null;
     this.buildings.delete(buildingId);
     this.links = this.links.filter((l) => l.fromId !== buildingId && l.toId !== buildingId);
     this.recomputeAdjacencyAndPower();
     this.saveToStorage();
-    return true;
+    return refund;
+  }
+
+  public unlockAndTogglePolicy(policyId: string): { ok: boolean; active?: boolean; reason?: string } {
+    const policy = POLICIES.find((p) => p.id === policyId);
+    if (!policy) return { ok: false, reason: '找不到政策' };
+
+    if (!this.unlockedPolicies.includes(policyId)) {
+      if (this.cash < policy.unlockCost) {
+        return { ok: false, reason: `金幣不足（解鎖需 $${policy.unlockCost}）` };
+      }
+      this.cash -= policy.unlockCost;
+      this.unlockedPolicies.push(policyId);
+      this.activePolicies.push(policyId);
+      this.recomputeAdjacencyAndPower();
+      this.saveToStorage();
+      return { ok: true, active: true };
+    }
+
+    const idx = this.activePolicies.indexOf(policyId);
+    if (idx >= 0) {
+      this.activePolicies.splice(idx, 1);
+      this.recomputeAdjacencyAndPower();
+      this.saveToStorage();
+      return { ok: true, active: false };
+    } else {
+      this.activePolicies.push(policyId);
+      this.recomputeAdjacencyAndPower();
+      this.saveToStorage();
+      return { ok: true, active: true };
+    }
   }
 
   public canLinkBuildings(fromId: string, toId: string): { ok: boolean; itemId?: string; reason?: string } {
@@ -301,7 +391,6 @@ export class BoardEngine {
     const toRecipe = to.recipeId ? RECIPES[to.recipeId] : undefined;
     if (!toRecipe) return { ok: false, reason: '目標建築無配方' };
 
-    // Match an item produced by `from` (or in `from.outputBuffer`) that `to` needs
     const candidateItems = new Set([
       ...producedItems,
       ...Object.keys(from.outputBuffer),
@@ -365,7 +454,6 @@ export class BoardEngine {
       mult *= 1.5;
     }
 
-    // Check if near any Logistics Hub (radius 3)
     if (from && to) {
       for (const b of this.buildings.values()) {
         const def = BUILDINGS[b.type];
@@ -385,6 +473,8 @@ export class BoardEngine {
   private recomputeAdjacencyAndPower(): void {
     let gen = 0;
     let use = 0;
+    const perNeighborBonus = this.activePolicies.includes('adj_boost') ? 0.375 : 0.25;
+    const maxAdjBonus = this.activePolicies.includes('adj_boost') ? 1.5 : 1.0;
 
     for (const b of this.buildings.values()) {
       const def = BUILDINGS[b.type];
@@ -395,28 +485,27 @@ export class BoardEngine {
         use += Math.round(def.powerDemand * scale);
       }
 
-      // Compute adjacency bonus (+25% per orthogonal neighbor that is process/workshop/hub/trade_center)
       let bonus = 0;
-      const dirs = [
-        [0, -1],
-        [1, 0],
-        [0, 1],
-        [-1, 0],
-      ];
+      const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
       for (const [dx, dy] of dirs) {
         const nb = this.getBuildingAt(b.x + dx, b.y + dy);
         if (!nb) continue;
         const nbDef = BUILDINGS[nb.type];
         if (
-          nbDef.category === 'process' ||
-          nbDef.category === 'workshop' ||
+          nbDef.category === 'basic_process' ||
+          nbDef.category === 'food_craft' ||
+          nbDef.category === 'advanced_craft' ||
           nbDef.isLogisticsHub ||
           nbDef.isTradeCenter
         ) {
-          bonus += 0.25;
+          bonus += perNeighborBonus;
         }
       }
-      b.adjacencyBonus = Math.min(1.0, bonus);
+      b.adjacencyBonus = Math.min(maxAdjBonus, bonus);
+    }
+
+    if (this.activePolicies.includes('power_grid')) {
+      gen = Math.round(gen * 1.25);
     }
 
     this.powerGen = gen;
@@ -429,11 +518,44 @@ export class BoardEngine {
     }
   }
 
+  public getOnboardingState(): OnboardingState {
+    if (this.onboardingSkipped) {
+      return { step: 5, label: '新手引導已完成', done: true };
+    }
+    const arr = Array.from(this.buildings.values());
+    const hasGather = arr.some((b) => BUILDINGS[b.type].category === 'gather');
+    if (!hasGather) {
+      return { step: 1, label: '1/4 點擊彩色原料格建造採集廠', done: false };
+    }
+    if (this.links.length === 0) {
+      return { step: 2, label: '2/4 點建築「建立輸送線」連至市集', done: false };
+    }
+    const hasUpgraded = arr.some((b) => b.level >= 2);
+    if (!hasUpgraded) {
+      return { step: 3, label: '3/4 升級任意建築至 Lv.2', done: false };
+    }
+    const hasProcessor = arr.some((b) => {
+      const cat = BUILDINGS[b.type].category;
+      return cat === 'basic_process' || cat === 'food_craft' || cat === 'advanced_craft';
+    });
+    if (!hasProcessor && this.logisticsLevel < 2) {
+      return { step: 4, label: '4/4 建造加工廠或升級物流科技', done: false };
+    }
+    return { step: 5, label: '新手引導已完成！', done: true };
+  }
+
+  public getValuation(): number {
+    let total = this.cash;
+    for (const b of this.buildings.values()) {
+      total += Math.round(this.getBuildingTotalInvested(b) * 0.8);
+    }
+    return Math.round(total);
+  }
+
   public tick(rawDt: number): void {
     const dt = Math.min(0.25, rawDt) * this.simSpeed;
     this.simTime += dt;
 
-    // 1. Update buildings
     for (const b of this.buildings.values()) {
       const def = BUILDINGS[b.type];
       if (def.isTradeCenter || def.isLogisticsHub) {
@@ -447,21 +569,12 @@ export class BoardEngine {
         continue;
       }
 
-      if (b.powerEfficiency < 0.99 && def.powerDemand > 0) {
-        // Still works at reduced speed, but mark low_power if < 0.7
-        if (b.powerEfficiency < 0.7) {
-          b.status = 'low_power';
-        }
-      }
-
-      // Check output cap
       const totalOut = Object.values(b.outputBuffer).reduce((s, v) => s + v, 0);
       if (totalOut >= 20 + b.level * 5) {
         b.status = 'output_full';
         continue;
       }
 
-      // Check inputs
       const hasInputs = recipe.inputs.every(
         (inp) => (b.inputBuffer[inp.itemId] ?? 0) >= inp.amount
       );
@@ -480,7 +593,6 @@ export class BoardEngine {
         }
         for (const out of recipe.outputs) {
           b.outputBuffer[out.itemId] = (b.outputBuffer[out.itemId] ?? 0) + out.amount;
-          // Auto-refuel fuelPool if coal/wood produced
           const itemDef = ITEMS[out.itemId];
           if (itemDef?.fuelValue && this.fuelPool < 100) {
             this.fuelPool = Math.min(100, this.fuelPool + itemDef.fuelValue * 0.2);
@@ -494,10 +606,10 @@ export class BoardEngine {
       }
     }
 
-    // 2. Update supply links & moving packets
     const tech = LOGISTICS_UPGRADES.find((u) => u.level === this.logisticsLevel) ?? LOGISTICS_UPGRADES[0];
     if (this.fuelBoostActive && this.fuelPool > 0) {
-      this.fuelPool = Math.max(0, this.fuelPool - dt * 0.6);
+      const burnMult = this.activePolicies.includes('eco_fuel') ? 0.6 : 1.0;
+      this.fuelPool = Math.max(0, this.fuelPool - dt * 0.6 * burnMult);
       if (this.fuelPool <= 0) this.fuelBoostActive = false;
     }
 
@@ -507,8 +619,6 @@ export class BoardEngine {
       if (!from || !to) continue;
 
       const speedTilesPerSec = 1.6 * this.getTransportSpeedMult(from, to);
-
-      // Dispatch new packet if cooldown <= 0 and source has item
       link.cooldown -= dt;
       const available = from.outputBuffer[link.itemId] ?? 0;
       if (link.cooldown <= 0 && available >= 1 && link.packets.length < 4) {
@@ -524,7 +634,6 @@ export class BoardEngine {
         link.cooldown = Math.max(0.35, 1.1 / tech.speedMult);
       }
 
-      // Advance packets
       for (let i = link.packets.length - 1; i >= 0; i--) {
         const pkt = link.packets[i];
         pkt.progress += (dt * speedTilesPerSec) / Math.max(1, link.distance);
@@ -535,7 +644,6 @@ export class BoardEngine {
       }
     }
 
-    // 3. Update floating texts
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       this.floatingTexts[i].age += rawDt;
       if (this.floatingTexts[i].age >= this.floatingTexts[i].duration) {
@@ -543,24 +651,20 @@ export class BoardEngine {
       }
     }
 
-    // 4. Rolling cash/s calculation (last 5 seconds)
-    this.recentEarningsWindow = this.recentEarningsWindow.filter(
-      (e) => this.simTime - e.time <= 5
-    );
+    this.recentEarningsWindow = this.recentEarningsWindow.filter((e) => this.simTime - e.time <= 5);
     const sum5s = this.recentEarningsWindow.reduce((s, e) => s + e.amount, 0);
     this.cashPerSec = Math.round((sum5s / 5) * 10) / 10;
 
-    // 5. Market fluctuation every 30s
     this.marketTimer += dt;
-    if (this.marketTimer >= 30) {
+    if (this.marketTimer >= 35) {
       this.marketTimer = 0;
       for (const id of Object.keys(this.marketMultipliers)) {
         const delta = (Math.random() - 0.5) * 0.24;
         this.marketMultipliers[id] = Math.max(0.75, Math.min(1.45, +(this.marketMultipliers[id] + delta).toFixed(2)));
       }
+      this.refreshHotItems();
     }
 
-    // 6. Auto-save every 15s
     this.saveTimer += rawDt;
     if (this.saveTimer >= 15) {
       this.saveTimer = 0;
@@ -574,8 +678,10 @@ export class BoardEngine {
       const item = ITEMS[itemId];
       const base = item?.basePrice ?? 10;
       const mult = this.marketMultipliers[itemId] ?? 1.0;
+      const hotBonus = this.hotItemIds.includes(itemId) ? 1.35 : 1.0;
+      const policyBonus = this.activePolicies.includes('free_trade') ? 1.2 : 1.0;
       const coreBonus = 1 + (to.level - 1) * 0.15;
-      const earned = Math.round(base * mult * coreBonus * amount);
+      const earned = Math.round(base * mult * hotBonus * policyBonus * coreBonus * amount);
       this.cash += earned;
       this.totalEarned += earned;
       this.recentEarningsWindow.push({ time: this.simTime, amount: earned });
@@ -584,11 +690,31 @@ export class BoardEngine {
         x: to.x,
         y: to.y,
         text: `+$${earned}`,
-        color: '#ffd43b',
+        color: '#f5c342',
         age: 0,
         duration: 1.2,
       });
       this.onCoinEarned?.(earned, to.x, to.y);
+
+      if (this.activeContract && this.activeContract.itemId === itemId) {
+        this.activeContract.delivered += amount;
+        if (this.activeContract.delivered >= this.activeContract.targetAmount) {
+          const completed = this.activeContract;
+          this.cash += completed.rewardCash;
+          this.totalEarned += completed.rewardCash;
+          this.floatingTexts.push({
+            id: `ft_${this.nextFloatId++}`,
+            x: to.x,
+            y: Math.max(0, to.y - 0.6),
+            text: `委託達成 +$${completed.rewardCash}`,
+            color: '#4ade80',
+            age: 0,
+            duration: 1.8,
+          });
+          this.onContractCompleted?.(completed);
+          this.activeContract = this.generateContract();
+        }
+      }
       return;
     }
 
@@ -606,6 +732,7 @@ export class BoardEngine {
       cash: Math.round(this.cash),
       cashPerSec: this.cashPerSec,
       totalEarned: Math.round(this.totalEarned),
+      valuation: this.getValuation(),
       powerGen: this.powerGen,
       powerUse: this.powerUse,
       fuelPool: Math.round(this.fuelPool),
@@ -614,6 +741,11 @@ export class BoardEngine {
       transportSpeedMult: this.getTransportSpeedMult(),
       simSpeed: this.simSpeed,
       marketMultipliers: { ...this.marketMultipliers },
+      hotItemIds: [...this.hotItemIds],
+      unlockedPolicies: [...this.unlockedPolicies],
+      activePolicies: [...this.activePolicies],
+      activeContract: this.activeContract ? { ...this.activeContract } : null,
+      onboarding: this.getOnboardingState(),
       buildingCount: this.buildings.size,
       linkCount: this.links.length,
       bgmEnabled: this.bgmEnabled,
@@ -637,6 +769,10 @@ export class BoardEngine {
       lastSavedAt: this.lastSavedAt,
       buildings: Array.from(this.buildings.values()),
       links: this.links,
+      unlockedPolicies: this.unlockedPolicies,
+      activePolicies: this.activePolicies,
+      activeContract: this.activeContract,
+      onboardingSkipped: this.onboardingSkipped,
     };
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
@@ -673,6 +809,10 @@ export class BoardEngine {
       this.simSpeed = data.simSpeed ?? 1;
       this.bgmEnabled = data.bgmEnabled ?? true;
       this.sfxEnabled = data.sfxEnabled ?? true;
+      this.unlockedPolicies = data.unlockedPolicies ?? [];
+      this.activePolicies = data.activePolicies ?? [];
+      this.activeContract = data.activeContract ?? this.generateContract();
+      this.onboardingSkipped = data.onboardingSkipped ?? false;
 
       this.recomputeAdjacencyAndPower();
 

@@ -38,11 +38,18 @@ export class CanvasRenderer {
     const viewW = this.canvas.width / this.dpr;
     const viewH = this.canvas.height / this.dpr;
     const boardPx = BOARD_SIZE * BASE_TILE_PX;
-    // Fit nicely inside 390x844 mobile portrait
-    this.scale = Math.max(0.65, Math.min(1.3, (viewW - 24) / boardPx));
+    this.scale = Math.max(0.65, Math.min(1.25, (viewW - 24) / boardPx));
     const scaledBoard = boardPx * this.scale;
     this.offsetX = (viewW - scaledBoard) / 2;
-    this.offsetY = Math.max(64, (viewH - scaledBoard) / 2 - 20);
+    this.offsetY = Math.max(76, (viewH - scaledBoard) / 2 - 16);
+  }
+
+  public focusOnTile(x: number, y: number): void {
+    const viewW = this.canvas.width / this.dpr;
+    const viewH = this.canvas.height / this.dpr;
+    const tilePx = BASE_TILE_PX * this.scale;
+    this.offsetX = viewW / 2 - (x + 0.5) * tilePx;
+    this.offsetY = viewH * 0.42 - (y + 0.5) * tilePx;
   }
 
   public pan(dxPx: number, dyPx: number): void {
@@ -80,20 +87,20 @@ export class CanvasRenderer {
     ctx.scale(this.dpr, this.dpr);
     ctx.imageSmoothingEnabled = false;
 
-    // Deep ocean background around the 14x14 island board
-    ctx.fillStyle = '#1f5f8b';
+    // Minimalist dark slate-navy backdrop
+    ctx.fillStyle = '#0f172a';
     ctx.fillRect(0, 0, viewW, viewH);
 
     ctx.translate(this.offsetX, this.offsetY);
     const tilePx = BASE_TILE_PX * this.scale;
 
-    // Wooden board frame
+    // Crisp 2px pixel board frame
     const boardPx = BOARD_SIZE * tilePx;
-    ctx.fillStyle = '#4a311e';
-    ctx.fillRect(-6, -6, boardPx + 12, boardPx + 12);
-    ctx.strokeStyle = '#d9a441';
+    ctx.fillStyle = '#141923';
+    ctx.fillRect(-4, -4, boardPx + 8, boardPx + 8);
+    ctx.strokeStyle = '#2b3648';
     ctx.lineWidth = 2;
-    ctx.strokeRect(-6, -6, boardPx + 12, boardPx + 12);
+    ctx.strokeRect(-4, -4, boardPx + 8, boardPx + 8);
 
     // 1. Draw 14x14 Terrain & Deposit Tiles
     for (let y = 0; y < BOARD_SIZE; y++) {
@@ -104,10 +111,28 @@ export class CanvasRenderer {
         const py = y * tilePx;
         ctx.drawImage(sprite, px, py, tilePx, tilePx);
 
-        // Subtle pixel grid border
-        ctx.strokeStyle = 'rgba(0, 0, 0, 0.14)';
+        // Soft minimal grid lines
+        ctx.strokeStyle = 'rgba(20, 25, 35, 0.16)';
         ctx.lineWidth = 1;
         ctx.strokeRect(px, py, tilePx, tilePx);
+      }
+    }
+
+    // 1b. Adjacency 4-tile hint when a building is selected
+    if (hl.selectedTile && !hl.linkSourceId) {
+      const selB = engine.getBuildingAt(hl.selectedTile.x, hl.selectedTile.y);
+      if (selB) {
+        const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+        for (const [dx, dy] of dirs) {
+          const nx = selB.x + dx;
+          const ny = selB.y + dy;
+          if (!engine.isInBounds(nx, ny)) continue;
+          ctx.fillStyle = 'rgba(74, 222, 128, 0.18)';
+          ctx.fillRect(nx * tilePx + 1, ny * tilePx + 1, tilePx - 2, tilePx - 2);
+          ctx.strokeStyle = 'rgba(74, 222, 128, 0.55)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(nx * tilePx + 1, ny * tilePx + 1, tilePx - 2, tilePx - 2);
+        }
       }
     }
 
@@ -118,42 +143,38 @@ export class CanvasRenderer {
       const sprite = getBuildingSprite(b.type);
       ctx.drawImage(sprite, px + 2, py + 2, tilePx - 4, tilePx - 4);
 
-      // Link mode target highlight (green pulsing frame)
       if (hl.linkSourceId && hl.linkSourceId !== b.id) {
         const canLink = engine.canLinkBuildings(hl.linkSourceId, b.id).ok;
         if (canLink) {
           const pulse = 0.65 + Math.sin(nowSec * 6) * 0.35;
-          ctx.strokeStyle = `rgba(81, 207, 102, ${pulse})`;
+          ctx.strokeStyle = `rgba(74, 222, 128, ${pulse})`;
           ctx.lineWidth = 3;
           ctx.strokeRect(px + 1, py + 1, tilePx - 2, tilePx - 2);
         }
       }
 
-      // Level badge (top-left)
-      const badgeFontSize = Math.max(8, Math.round(9 * Math.min(1.2, this.scale)));
+      const badgeFontSize = Math.max(8, Math.round(9 * Math.min(1.15, this.scale)));
       ctx.font = `bold ${badgeFontSize}px monospace`;
       const lvText = `L${b.level}`;
       const lvW = ctx.measureText(lvText).width + 4;
-      ctx.fillStyle = 'rgba(28, 20, 14, 0.85)';
+      ctx.fillStyle = 'rgba(20, 25, 35, 0.88)';
       ctx.fillRect(px + 2, py + 2, lvW, badgeFontSize + 3);
-      ctx.fillStyle = '#ffd43b';
+      ctx.fillStyle = '#f5c342';
       ctx.fillText(lvText, px + 4, py + badgeFontSize + 2);
 
-      // Adjacency bonus badge (top-right)
       if (b.adjacencyBonus > 0) {
         const adjText = `+${Math.round(b.adjacencyBonus * 100)}%`;
         const adjW = ctx.measureText(adjText).width + 4;
-        ctx.fillStyle = 'rgba(20, 60, 30, 0.88)';
+        ctx.fillStyle = 'rgba(20, 45, 35, 0.88)';
         ctx.fillRect(px + tilePx - adjW - 2, py + 2, adjW, badgeFontSize + 3);
-        ctx.fillStyle = '#69db7c';
+        ctx.fillStyle = '#4ade80';
         ctx.fillText(adjText, px + tilePx - adjW, py + badgeFontSize + 2);
       }
 
-      // Status dot (bottom-right)
       if (b.status === 'output_full' || b.status === 'low_power') {
-        ctx.fillStyle = b.status === 'output_full' ? '#ff922b' : '#ff6b6b';
+        ctx.fillStyle = b.status === 'output_full' ? '#fb923c' : '#f87171';
         ctx.beginPath();
-        ctx.arc(px + tilePx - 6, py + tilePx - 8, 3.5, 0, Math.PI * 2);
+        ctx.arc(px + tilePx - 6, py + tilePx - 7, 3, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -162,12 +183,12 @@ export class CanvasRenderer {
     if (hl.selectedTile) {
       const sx = hl.selectedTile.x * tilePx;
       const sy = hl.selectedTile.y * tilePx;
-      ctx.strokeStyle = '#ffd43b';
+      ctx.strokeStyle = '#f5c342';
       ctx.lineWidth = 2.5;
       ctx.strokeRect(sx + 1, sy + 1, tilePx - 2, tilePx - 2);
     }
 
-    // 4. Draw Supply Links & Moving Item Packets
+    // 4. Clean Semi-transparent Supply Links & Moving Cargo
     for (const link of engine.links) {
       const from = engine.buildings.get(link.fromId);
       const to = engine.buildings.get(link.toId);
@@ -178,27 +199,25 @@ export class CanvasRenderer {
       const x2 = (to.x + 0.5) * tilePx;
       const y2 = (to.y + 0.5) * tilePx;
 
-      // Dashed animated line
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 232, 130, 0.78)';
-      ctx.lineWidth = Math.max(2, 2.2 * this.scale);
-      ctx.setLineDash([6, 5]);
-      ctx.lineDashOffset = -nowSec * 22;
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+      ctx.lineWidth = Math.max(1.8, 2 * this.scale);
+      ctx.setLineDash([5, 5]);
+      ctx.lineDashOffset = -nowSec * 20;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       ctx.stroke();
       ctx.restore();
 
-      // Moving item packets
       const itemDef = ITEMS[link.itemId];
       if (itemDef) {
         const itemCanvas = getItemCanvas(itemDef.id, itemDef.color, itemDef.accentColor);
-        const iconSize = Math.max(12, Math.round(16 * Math.min(1.25, this.scale)));
+        const iconSize = Math.max(11, Math.round(14 * Math.min(1.2, this.scale)));
         for (const pkt of link.packets) {
           const ix = x1 + (x2 - x1) * pkt.progress - iconSize / 2;
           const iy = y1 + (y2 - y1) * pkt.progress - iconSize / 2;
-          ctx.fillStyle = 'rgba(25, 18, 12, 0.7)';
+          ctx.fillStyle = 'rgba(20, 25, 35, 0.85)';
           ctx.fillRect(ix - 1, iy - 1, iconSize + 2, iconSize + 2);
           ctx.drawImage(itemCanvas, ix, iy, iconSize, iconSize);
         }
@@ -214,7 +233,7 @@ export class CanvasRenderer {
       ctx.globalAlpha = Math.max(0, 1 - t);
       ctx.font = 'bold 13px monospace';
       ctx.textAlign = 'center';
-      ctx.fillStyle = '#000000';
+      ctx.fillStyle = '#0f172a';
       ctx.fillText(ft.text, fx + 1, fy + 1);
       ctx.fillStyle = ft.color;
       ctx.fillText(ft.text, fx, fy);

@@ -57,7 +57,12 @@ export interface ItemStack {
   amount: number;
 }
 
-export type BuildingCategory = 'gather' | 'process' | 'workshop' | 'infra';
+export type BuildingCategory =
+  | 'gather'
+  | 'basic_process'
+  | 'food_craft'
+  | 'advanced_craft'
+  | 'infra';
 
 export type BuildingType =
   // Trade & Infrastructure
@@ -186,11 +191,34 @@ export interface FloatingText {
   duration: number;
 }
 
+export interface PolicyDef {
+  id: string;
+  name: string;
+  description: string;
+  unlockCost: number;
+  effectTag: string;
+}
+
+export interface ContractOrder {
+  id: string;
+  itemId: string;
+  targetAmount: number;
+  delivered: number;
+  rewardCash: number;
+}
+
+export interface OnboardingState {
+  step: number; // 1..4, 5 = completed
+  label: string;
+  done: boolean;
+}
+
 export interface GameSnapshot {
   boardSize: number;
   cash: number;
   cashPerSec: number;
   totalEarned: number;
+  valuation: number;
   powerGen: number;
   powerUse: number;
   fuelPool: number;
@@ -199,6 +227,11 @@ export interface GameSnapshot {
   transportSpeedMult: number;
   simSpeed: 1 | 2;
   marketMultipliers: Record<string, number>;
+  hotItemIds: string[];
+  unlockedPolicies: string[];
+  activePolicies: string[];
+  activeContract: ContractOrder | null;
+  onboarding: OnboardingState;
   buildingCount: number;
   linkCount: number;
   bgmEnabled: boolean;
