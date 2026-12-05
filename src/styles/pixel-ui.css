@@ -1,12 +1,11 @@
 /* ==========================================================================
-   Pixel Factory Paradise v2.5 — Minimal High-Contrast Pixel UI (390x844)
+   Pixel Factory Paradise v3.0 — Farm Keeper Roguelite Pixel UI (390x844)
    ========================================================================== */
 
 :root {
   --bg-panel: #141923;
   --bg-panel-alpha: rgba(20, 25, 35, 0.94);
   --bg-card: #1c2433;
-  --bg-card-hover: #253044;
   --border-pixel: #2b3648;
   --border-bright: #475569;
   --text-main: #f1f5f9;
@@ -15,6 +14,8 @@
   --green: #4ade80;
   --red: #f87171;
   --blue: #38bdf8;
+  --purple: #c084fc;
+  --orange: #fb923c;
   --pixel-shadow: 0 3px 0 #090c12;
   --font-pixel: 'Cubic 11', 'VT323', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', monospace;
 }
@@ -113,12 +114,6 @@ body {
 }
 
 .px-btn.is-primary {
-  background: #0284c7;
-  border-color: #7dd3fc;
-  color: #ffffff;
-}
-
-.px-btn.is-confirm {
   background: #15803d;
   border-color: var(--green);
   color: #ffffff;
@@ -131,34 +126,26 @@ body {
 }
 
 .px-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.48;
   cursor: not-allowed;
   transform: none;
 }
 
-.px-icon-img {
-  width: 22px;
-  height: 22px;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-  flex-shrink: 0;
-}
-
 .px-sprite-img {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   flex-shrink: 0;
 }
 
 /* ==========================================================================
-   1. Minimal Single-Row Topbar + Onboarding Pill + Link Banner
+   1. Top Minimal Status Bar & Relics Strip
    ========================================================================== */
 .hud-top-stack {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   width: 100%;
   pointer-events: none;
 }
@@ -168,315 +155,37 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
-  padding: 4px 6px;
-  width: 100%;
+  gap: 6px;
+  padding: 5px 7px;
   background: var(--bg-panel-alpha);
 }
 
-.hud-top-metrics {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  flex: 1;
-}
-
-.hud-cash-line {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.hud-cash-val {
-  font-size: 13px;
+.hud-cash-pill {
+  font-size: 14px;
   font-weight: 800;
   color: var(--gold);
-}
-
-.hud-cash-rate {
-  font-size: 10px;
-  color: var(--green);
-}
-
-.hud-power-line {
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--blue);
   white-space: nowrap;
 }
 
-.hud-power-line.is-deficit {
-  color: var(--red);
-}
-
-.hud-top-btns {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.hud-top-btns .px-btn {
-  min-width: 40px;
-  min-height: 40px;
-  padding: 4px 6px;
-  font-size: 11px;
-}
-
-.hud-onboarding {
-  pointer-events: auto;
-  display: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 5px 8px;
-  background: rgba(20, 25, 35, 0.94);
-  border: 2px solid var(--gold);
-  border-radius: 999px;
-  box-shadow: var(--pixel-shadow);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.hud-onboarding.is-visible {
-  display: flex;
-}
-
-.hud-onboarding-text {
-  color: #fef08a;
+.hud-rent-box {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.hud-onboarding-skip {
-  pointer-events: auto;
-  background: transparent;
-  border: 1px solid var(--border-bright);
-  color: var(--text-muted);
-  font-family: var(--font-pixel);
-  font-size: 10px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.hud-link-banner {
-  pointer-events: auto;
-  display: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 6px 8px;
-  background: #0f2e24;
-  border: 2px solid var(--green);
-  border-radius: 3px;
-  box-shadow: var(--pixel-shadow);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.hud-link-banner.is-visible {
-  display: flex;
-}
-
-/* ==========================================================================
-   2. Bottom Drawers (Build & Inspector — Solid #141923, Zero Overlap)
-   ========================================================================== */
-.hud-drawer {
-  pointer-events: auto;
-  display: none;
-  flex-direction: column;
-  gap: 7px;
-  width: 100%;
-  max-height: 55dvh;
-  overflow-y: auto;
-  padding: 8px;
-  background: var(--bg-panel);
-  touch-action: pan-y;
-  -webkit-overflow-scrolling: touch;
-}
-
-.hud-drawer.is-open {
-  display: flex;
-}
-
-.hud-drawer-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border-bottom: 2px solid var(--border-pixel);
-  padding-bottom: 6px;
-}
-
-.hud-drawer-title-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.hud-drawer-title-text h3 {
-  margin: 0;
-  font-size: 14px;
-  color: var(--gold);
-}
-
-.hud-drawer-sub {
-  font-size: 11px;
-  color: var(--text-muted);
-}
-
-/* 5 Category Tabs */
-.hud-cat-tabs {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 4px;
-}
-
-.hud-cat-tabs .px-btn {
-  min-width: 0;
-  min-height: 40px;
-  padding: 4px 2px;
-  font-size: 11px;
-}
-
-.hud-build-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 6px;
-}
-
-.hud-build-card {
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 58px;
-  padding: 6px;
-  background: var(--bg-card);
-  border: 2px solid var(--border-pixel);
-  border-radius: 3px;
-  color: var(--text-main);
-  font-family: var(--font-pixel);
-  text-align: left;
-  cursor: pointer;
-}
-
-.hud-build-card:active {
-  transform: translateY(1px);
-}
-
-.hud-build-card.is-unaffordable {
-  border-color: #7f1d1d;
-  background: #231519;
-}
-
-.hud-build-card:disabled {
-  opacity: 0.52;
-  cursor: not-allowed;
-}
-
-.hud-build-info {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 0;
-  flex: 1;
 }
 
-.hud-build-name {
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.hud-build-meta {
+.hud-rent-text {
   font-size: 10px;
-  color: var(--text-muted);
+  font-weight: 700;
+  color: var(--text-main);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.hud-build-cost {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--gold);
-}
-
-.hud-build-cost.is-short {
-  color: var(--red);
-}
-
-.hud-status-badge {
-  display: inline-block;
-  padding: 2px 6px;
-  border-radius: 3px;
-  font-size: 11px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.hud-status-badge.status-working { background: #166534; color: #bbf7d0; }
-.hud-status-badge.status-idle { background: #334155; color: #e2e8f0; }
-.hud-status-badge.status-no_input,
-.hud-status-badge.status-output_full { background: #92400e; color: #fde68a; }
-.hud-status-badge.status-low_power { background: #991b1b; color: #fecaca; }
-
-.hud-stat-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.hud-stat-pill {
-  padding: 3px 6px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-pixel);
-  border-radius: 3px;
-  font-size: 11px;
-}
-
-.hud-stat-pill.is-bonus {
+.hud-rent-text.is-ready {
   color: var(--green);
-  border-color: #166534;
-}
-
-.hud-action-row {
-  display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
-}
-
-.hud-action-row .px-btn {
-  flex: 1;
-  min-width: 80px;
-  min-height: 42px;
-  font-size: 11px;
-}
-
-.hud-section-box {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  background: #0f131b;
-  border: 1px solid var(--border-pixel);
-  border-radius: 3px;
-  padding: 7px;
-}
-
-.hud-section-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--blue);
 }
 
 .hud-progress-track {
@@ -490,85 +199,231 @@ body {
 
 .hud-progress-fill {
   height: 100%;
-  background: var(--green);
+  background: var(--gold);
   width: 0%;
   transition: width 0.2s ease;
 }
 
-.hud-io-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+.hud-progress-fill.is-ready {
+  background: var(--green);
 }
 
-.hud-item-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  font-size: 11px;
-}
-
-.hud-item-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 5px;
+.hud-day-badge {
+  padding: 3px 6px;
   background: var(--bg-card);
-  border: 1px solid var(--border-pixel);
+  border: 1px solid var(--border-bright);
   border-radius: 3px;
   font-size: 11px;
+  font-weight: 800;
+  color: var(--blue);
+  white-space: nowrap;
 }
 
-.hud-recipe-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.hud-recipe-btn {
-  pointer-events: auto;
-  width: 100%;
-  min-height: 42px;
+.hud-top-btns {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.hud-relic-bar {
+  pointer-events: auto;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 3px 4px;
+  background: rgba(20, 25, 35, 0.85);
+  border: 1px solid var(--border-pixel);
+  border-radius: 3px;
+  touch-action: pan-x;
+}
+
+.hud-relic-bar.is-visible {
+  display: flex;
+}
+
+.hud-relic-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  background: var(--bg-card);
+  border: 1px solid var(--gold);
+  border-radius: 999px;
+  font-size: 10px;
+  color: #fef08a;
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   2. Bottom Shop & Action Dock
+   ========================================================================== */
+.hud-bottom-dock {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
   gap: 6px;
-  padding: 5px 7px;
+  padding: 6px;
+  background: var(--bg-panel-alpha);
+  width: 100%;
+}
+
+.hud-shop-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.hud-shop-card {
+  pointer-events: auto;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 6px 4px 5px 4px;
   background: var(--bg-card);
   border: 2px solid var(--border-pixel);
   border-radius: 3px;
   color: var(--text-main);
   font-family: var(--font-pixel);
-  font-size: 11px;
-  text-align: left;
+  text-align: center;
   cursor: pointer;
+  min-height: 104px;
 }
 
-.hud-recipe-btn.is-active {
+.hud-shop-card.is-selected {
   border-color: var(--gold);
-  background: #272215;
+  background: #272417;
+  box-shadow: 0 0 0 1px var(--gold);
 }
 
-.hud-link-row {
+.hud-shop-card.is-sold {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.hud-shop-card.is-short {
+  border-color: #7f1d1d;
+}
+
+.hud-cat-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+}
+
+.hud-cat-crop { background: var(--green); }
+.hud-cat-fish_animal { background: var(--blue); }
+.hud-cat-processor { background: var(--orange); }
+.hud-cat-support { background: var(--purple); }
+
+.hud-shop-name {
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.hud-shop-cost {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--gold);
+}
+
+.hud-shop-cost.is-short {
+  color: var(--red);
+}
+
+.hud-shop-rule {
+  font-size: 10px;
+  line-height: 1.2;
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.hud-action-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hud-nextday-btn {
+  flex: 1;
+  min-height: 44px;
+  font-size: 13px;
+}
+
+/* ==========================================================================
+   3. Tile Inspector Drawer (Solid #141923, Hides Bottom Dock)
+   ========================================================================== */
+.hud-inspector-drawer {
+  pointer-events: auto;
+  display: none;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px;
+  width: 100%;
+  background: var(--bg-panel);
+}
+
+.hud-inspector-drawer.is-open {
+  display: flex;
+}
+
+.hud-drawer-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 4px 6px;
+  gap: 8px;
+  border-bottom: 2px solid var(--border-pixel);
+  padding-bottom: 6px;
+}
+
+.hud-drawer-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hud-drawer-title h3 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--gold);
+}
+
+.hud-breakdown-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.hud-breakdown-chip {
+  padding: 3px 6px;
   background: var(--bg-card);
   border: 1px solid var(--border-pixel);
   border-radius: 3px;
   font-size: 11px;
+  color: var(--green);
 }
 
 /* ==========================================================================
-   3. Unified Master Control & Logistics Modals
+   4. Modals (Relic 3-Pick, Catalog/System, Victory/Gameover)
    ========================================================================== */
 .hud-modal-backdrop {
   position: absolute;
   inset: 0;
   z-index: 40;
-  background: rgba(7, 10, 16, 0.78);
+  background: rgba(7, 10, 16, 0.8);
   display: none;
   align-items: center;
   justify-content: center;
@@ -602,7 +457,7 @@ body {
 
 .hud-modal-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 4px;
 }
 
@@ -610,7 +465,7 @@ body {
   min-width: 0;
   min-height: 40px;
   padding: 4px 2px;
-  font-size: 11px;
+  font-size: 10px;
 }
 
 .hud-modal-body {
@@ -619,72 +474,69 @@ body {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding-right: 2px;
   -webkit-overflow-scrolling: touch;
 }
 
-.hud-modal-card {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 8px;
-  background: var(--bg-card);
-  border: 2px solid var(--border-pixel);
-  border-radius: 3px;
-  font-size: 12px;
-}
-
-.hud-modal-card.is-highlight {
-  border-color: var(--gold);
-}
-
-.hud-modal-card.is-active-policy {
-  border-color: var(--green);
-}
-
-.hud-list-row {
+.hud-relic-card {
+  pointer-events: auto;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 10px;
+  padding: 10px;
+  background: var(--bg-card);
+  border: 2px solid var(--gold);
+  border-radius: 4px;
+  color: var(--text-main);
+  font-family: var(--font-pixel);
+  text-align: left;
+  cursor: pointer;
+}
+
+.hud-relic-card:active {
+  transform: translateY(1px);
+  background: #272417;
+}
+
+.hud-relic-icon {
+  font-size: 26px;
+  flex-shrink: 0;
+}
+
+.hud-catalog-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 6px 8px;
   background: var(--bg-card);
   border: 2px solid var(--border-pixel);
   border-radius: 3px;
-  font-size: 12px;
+  font-size: 11px;
 }
 
-.hud-list-row.is-clickable {
-  cursor: pointer;
-}
-
-.hud-list-row.is-clickable:active {
-  background: var(--bg-card-hover);
-}
-
-.hud-hot-badge {
-  display: inline-block;
-  padding: 1px 5px;
-  background: #7c2d12;
-  color: #fed7aa;
-  border: 1px solid #fb923c;
-  border-radius: 3px;
-  font-size: 10px;
-  font-weight: 700;
+.hud-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  background: var(--bg-card);
+  border: 2px solid var(--border-pixel);
+  border-radius: 4px;
+  font-size: 13px;
+  text-align: center;
 }
 
 /* ==========================================================================
-   4. Toast Notification
+   5. Toast Notification
    ========================================================================== */
 .hud-toast {
   position: absolute;
-  top: 96px;
+  top: 72px;
   left: 50%;
   transform: translateX(-50%) translateY(-8px);
   z-index: 50;
   pointer-events: none;
   opacity: 0;
-  padding: 7px 12px;
+  padding: 6px 12px;
   max-width: 340px;
   text-align: center;
   font-size: 12px;

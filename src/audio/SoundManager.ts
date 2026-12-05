@@ -177,6 +177,41 @@ export class SoundManager {
     this.playTone(1318.51, 0.14, 'square', 0.04, 0.05);
   }
 
+  public playComboCoin(comboIndex: number): void {
+    if (!this.sfxEnabled) return;
+    this.ensureContext();
+    // Rising pentatonic pitch with each tile resolved
+    const semitones = Math.min(18, comboIndex);
+    const baseFreq = 523.25 * Math.pow(2, semitones / 12);
+    this.playTone(baseFreq, 0.07, 'triangle', 0.06, 0);
+    this.playTone(baseFreq * 1.25, 0.09, 'square', 0.035, 0.03);
+  }
+
+  public playRentPaid(): void {
+    if (!this.sfxEnabled) return;
+    this.ensureContext();
+    this.playTone(523.25, 0.09, 'triangle', 0.08, 0);
+    this.playTone(659.25, 0.09, 'triangle', 0.08, 0.08);
+    this.playTone(783.99, 0.09, 'triangle', 0.08, 0.16);
+    this.playTone(1046.5, 0.24, 'triangle', 0.09, 0.24);
+  }
+
+  public playShovel(): void {
+    if (!this.sfxEnabled) return;
+    this.ensureContext();
+    this.playTone(260, 0.07, 'sawtooth', 0.05, 0, 140);
+    this.playTone(180, 0.08, 'triangle', 0.06, 0.05, 110);
+  }
+
+  public playGameOver(): void {
+    if (!this.sfxEnabled) return;
+    this.ensureContext();
+    this.playTone(392.0, 0.16, 'sawtooth', 0.06, 0);
+    this.playTone(349.23, 0.16, 'sawtooth', 0.06, 0.16);
+    this.playTone(311.13, 0.18, 'sawtooth', 0.06, 0.32);
+    this.playTone(261.63, 0.35, 'sawtooth', 0.07, 0.48);
+  }
+
   public playError(): void {
     if (!this.sfxEnabled) return;
     this.ensureContext();
