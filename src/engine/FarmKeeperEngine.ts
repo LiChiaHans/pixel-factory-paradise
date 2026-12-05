@@ -6,12 +6,18 @@ import {
   GamePhase,
   PlacedTile,
   RelicDef,
+  SaveSlotSummary,
   ShopOffer,
   SynergyLinkPreview,
   TileYieldEval,
 } from '../types';
 
 const SAVE_KEY = 'pfp_v3_farmkeeper';
+const SLOT_KEYS: Record<1 | 2 | 3, string> = {
+  1: 'pfp_v3_slot_1',
+  2: 'pfp_v3_slot_2',
+  3: 'pfp_v3_slot_3',
+};
 
 interface SavedFarmKeeper {
   version: number;
@@ -30,6 +36,8 @@ interface SavedFarmKeeper {
   bestDayIncome: number;
   bgmEnabled: boolean;
   sfxEnabled: boolean;
+  tutorialStep?: number;
+  lastSavedAt?: number;
 }
 
 export class FarmKeeperEngine {
@@ -51,6 +59,8 @@ export class FarmKeeperEngine {
   public bestDayIncome = 0;
   public bgmEnabled = true;
   public sfxEnabled = true;
+  public tutorialStep = 1;
+  public lastSavedAt = Date.now();
 
   public tiles: Map<string, PlacedTile> = new Map();
   public floatingTexts: FloatingText[] = [];
@@ -70,7 +80,7 @@ export class FarmKeeperEngine {
 
   constructor() {
     if (!this.loadFromStorage()) {
-      this.startNewRun();
+      this.startNewRun(true);
     }
   }
 
@@ -106,7 +116,7 @@ export class FarmKeeperEngine {
     return this.getEffectiveCost(raw);
   }
 
-  public startNewRun(): void {
+  public startNewRun(withTutorial = false): void {
     this.day = 1;
     this.cycle = 1;
     this.daysUntilRent = 4;
@@ -122,6 +132,7 @@ export class FarmKeeperEngine {
     this.endlessMode = false;
     this.totalEarned = 0;
     this.bestDayIncome = 0;
+    this.tutorialStep = withTutorial ? 1 : 0;
     this.tiles.clear();
     this.floatingTexts = [];
     this.resolvingTile = null;
@@ -129,11 +140,33 @@ export class FarmKeeperEngine {
     this.tileBounceMap.clear();
     this.uidCounter = 1;
 
-    // Starter board: Pond at (1,2) and Wheat at (2,2)
     this.placeInternal('pond', 1, 2);
     this.placeInternal('wheat', 2, 2);
 
     this.rollShopOffers();
+    this.saveToStorage();
+    this.onStateChanged?.();
+  }
+
+  public advanceTutorial(): void {
+    if (this.tutorialStep <= 0) return;
+    if (this.tutorialStep >= 5) {
+      this.tutorialStep = 0;
+    } else {
+      this.tutorialStep += 1;
+    }
+    this.saveToStorage();
+    this.onStateChanged?.();
+  }
+
+  public skipTutorial(): void {
+    this.tutorialStep = 0;
+    this.saveToStorage();
+    this.onStateChanged?.();
+  }
+
+  public restartTutorial(): void {
+    this.tutorialStep = 1;
     this.saveToStorage();
     this.onStateChanged?.();
   }
@@ -162,7 +195,6 @@ export class FarmKeeperEngine {
     });
 
     for (let i = 0; i < 3; i++) {
-      // Weighted pick
       const weighted: typeof pool = [];
       for (const item of pool) {
         const w = item.rarity === 'common' ? 5 : item.rarity === 'uncommon' ? 3 : this.cycle >= 3 ? 2 : 1;
@@ -187,7 +219,12 @@ export class FarmKeeperEngine {
     } else {
       const offer = this.shopOffers.find((o) => o.offerId === offerId && !o.sold);
       this.selectedOfferId = offer ? offer.offerId : null;
-      if (this.selectedOfferId) this.shovelMode = false;
+      if (this.selectedOfferId) {
+        this.shovelMode = false;
+        if (this.tutorialStep === 2) {
+          this.tutorialStep = 3;
+        }
+      }
     }
     this.onStateChanged?.();
   }
@@ -213,6 +250,11 @@ export class FarmKeeperEngine {
     this.selectedOfferId = null;
     const placed = this.placeInternal(offer.tileId, x, y);
     this.tileBounceMap.set(this.key(x, y), 1.0);
+
+    if (this.tutorialStep === 3) {
+      this.tutorialStep = 4;
+    }
+
     this.saveToStorage();
     this.onStateChanged?.();
     return { ok: true, tile: placed };
@@ -243,7 +285,7 @@ export class FarmKeeperEngine {
     this.cash += refund;
     this.tiles.delete(this.key(x, y));
     this.shovelMode = false;
-    this.spawnFloat(x, y, `+$${refund}`, '#f5c342');
+    this.spawnFloat(x, y, `+$${refund}`, '#fbbf24');
     this.saveToStorage();
     this.onStateChanged?.();
     return { ok: true, refund };
@@ -334,12 +376,7 @@ export class FarmKeeperEngine {
       }
     }
 
-    const orthoDirs = [
-      [0, -1],
-      [1, 0],
-      [0, 1],
-      [-1, 0],
-    ];
+    const orthoDirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
     const orthoNeighbors: PlacedTile[] = [];
     for (const [dx, dy] of orthoDirs) {
       const nb = gridMap.get(this.key(t.x + dx, t.y + dy));
@@ -375,7 +412,6 @@ export class FarmKeeperEngine {
       });
     };
 
-    // Water crop bonus
     if (def.category === 'crop' && hasWater) {
       if (def.id === 'watermelon') {
         flatBonus += 10;
@@ -391,7 +427,6 @@ export class FarmKeeperEngine {
       addSyn(waterSources[0], '灌溉', '#38bdf8');
     }
 
-    // Specific tile synergies
     if (def.id === 'wheat') {
       for (const nb of orthoNeighbors) {
         if (nb.tileId === 'wheat') {
@@ -566,7 +601,6 @@ export class FarmKeeperEngine {
       }
     }
 
-    // Ring support buffs
     for (const nb of ringNeighbors) {
       if (nb.tileId === 'sprinkler' && def.category === 'crop') {
         flatBonus += 3;
@@ -575,24 +609,22 @@ export class FarmKeeperEngine {
       } else if (nb.tileId === 'scarecrow' && def.category === 'crop') {
         mult *= 1.4;
         breakdown.push('稻草人守護 ×1.4');
-        addSyn(nb, '×1.4', '#f5c342');
+        addSyn(nb, '×1.4', '#fbbf24');
       } else if (nb.tileId === 'market_stall') {
         mult *= 1.3;
         breakdown.push('市集攤促銷 ×1.3');
-        addSyn(nb, '×1.3', '#f5c342');
+        addSyn(nb, '×1.3', '#fbbf24');
       }
     }
 
-    // Row support: Golden Windmill
     for (const other of gridMap.values()) {
       if (other.uid !== t.uid && other.y === t.y && other.tileId === 'golden_windmill') {
         mult *= 1.35;
         breakdown.push('黃金風車同列 ×1.35');
-        addSyn(other, '×1.35', '#ffd43b');
+        addSyn(other, '×1.35', '#fbbf24');
       }
     }
 
-    // Workshop Master relic
     if (this.activeRelics.includes('workshop_master') && def.category === 'processor') {
       mult *= 1.35;
       breakdown.push('工坊大師遺物 ×1.35');
@@ -628,7 +660,6 @@ export class FarmKeeperEngine {
   }
 
   public tick(dt: number): void {
-    // Update floating texts
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       this.floatingTexts[i].age += dt;
       if (this.floatingTexts[i].age >= this.floatingTexts[i].duration) {
@@ -636,7 +667,6 @@ export class FarmKeeperEngine {
       }
     }
 
-    // Decay tile bounce animations
     for (const [k, v] of this.tileBounceMap.entries()) {
       const next = v - dt * 3.5;
       if (next <= 0) this.tileBounceMap.delete(k);
@@ -677,7 +707,6 @@ export class FarmKeeperEngine {
       }
     }
 
-    // Compost Bin permanently buffs 4 orthogonal neighbors
     if (tile.tileId === 'compost_bin') {
       const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
       for (const [dx, dy] of dirs) {
@@ -693,7 +722,7 @@ export class FarmKeeperEngine {
       this.cash += evalRes.total;
       this.totalEarned += evalRes.total;
       this.dayIncomeAcc += evalRes.total;
-      this.spawnFloat(tile.x, tile.y, `+$${evalRes.total}`, '#f5c342');
+      this.spawnFloat(tile.x, tile.y, `+$${evalRes.total}`, '#fbbf24');
       this.onTileResolved?.(tile, evalRes.total, this.resolveCombo);
       this.resolveCombo += 1;
     } else {
@@ -714,6 +743,10 @@ export class FarmKeeperEngine {
 
     if (this.dayIncomeAcc > this.bestDayIncome) {
       this.bestDayIncome = this.dayIncomeAcc;
+    }
+
+    if (this.tutorialStep === 4) {
+      this.tutorialStep = 5;
     }
 
     if (this.daysUntilRent <= 1) {
@@ -837,11 +870,14 @@ export class FarmKeeperEngine {
       bestDayIncome: this.bestDayIncome,
       bgmEnabled: this.bgmEnabled,
       sfxEnabled: this.sfxEnabled,
+      tutorialStep: this.tutorialStep,
+      lastSavedAt: this.lastSavedAt,
     };
   }
 
-  public saveToStorage(): void {
-    const data: SavedFarmKeeper = {
+  private serializeState(): SavedFarmKeeper {
+    this.lastSavedAt = Date.now();
+    return {
       version: 3,
       day: this.day,
       cycle: this.cycle,
@@ -858,9 +894,53 @@ export class FarmKeeperEngine {
       bestDayIncome: this.bestDayIncome,
       bgmEnabled: this.bgmEnabled,
       sfxEnabled: this.sfxEnabled,
+      tutorialStep: this.tutorialStep,
+      lastSavedAt: this.lastSavedAt,
     };
+  }
+
+  private applySerializedState(data: SavedFarmKeeper): boolean {
+    if (!data || data.version !== 3 || !Array.isArray(data.tiles)) return false;
+
+    this.day = data.day ?? 1;
+    this.cycle = data.cycle ?? 1;
+    this.daysUntilRent = data.daysUntilRent ?? 4;
+    this.boardSize = data.boardSize ?? 5;
+    this.cash = data.cash ?? 25;
+    this.rerollCost = data.rerollCost ?? 5;
+    this.freeRerollsLeft = data.freeRerollsLeft ?? 0;
+    this.activeRelics = data.activeRelics ?? [];
+    this.shopOffers = data.shopOffers ?? [];
+    this.endlessMode = data.endlessMode ?? false;
+    this.totalEarned = data.totalEarned ?? 0;
+    this.bestDayIncome = data.bestDayIncome ?? 0;
+    this.bgmEnabled = data.bgmEnabled ?? true;
+    this.sfxEnabled = data.sfxEnabled ?? true;
+    this.tutorialStep = typeof data.tutorialStep === 'number' ? data.tutorialStep : 0;
+    this.lastSavedAt = data.lastSavedAt ?? Date.now();
+    this.phase = 'playing';
+    this.selectedOfferId = null;
+    this.shovelMode = false;
+
+    this.tiles.clear();
+    for (const t of data.tiles) {
+      this.tiles.set(this.key(t.x, t.y), t);
+    }
+    if (this.shopOffers.length === 0) {
+      this.rollShopOffers();
+    }
+    return true;
+  }
+
+  public manualSave(): number {
+    this.saveToStorage();
+    this.onStateChanged?.();
+    return this.lastSavedAt;
+  }
+
+  public saveToStorage(): void {
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+      localStorage.setItem(SAVE_KEY, JSON.stringify(this.serializeState()));
     } catch {
       // ignore
     }
@@ -871,31 +951,72 @@ export class FarmKeeperEngine {
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return false;
       const data = JSON.parse(raw) as SavedFarmKeeper;
-      if (!data || data.version !== 3 || !Array.isArray(data.tiles)) return false;
+      return this.applySerializedState(data);
+    } catch {
+      return false;
+    }
+  }
 
-      this.day = data.day ?? 1;
-      this.cycle = data.cycle ?? 1;
-      this.daysUntilRent = data.daysUntilRent ?? 4;
-      this.boardSize = data.boardSize ?? 5;
-      this.cash = data.cash ?? 25;
-      this.rerollCost = data.rerollCost ?? 5;
-      this.freeRerollsLeft = data.freeRerollsLeft ?? 0;
-      this.activeRelics = data.activeRelics ?? [];
-      this.shopOffers = data.shopOffers ?? [];
-      this.endlessMode = data.endlessMode ?? false;
-      this.totalEarned = data.totalEarned ?? 0;
-      this.bestDayIncome = data.bestDayIncome ?? 0;
-      this.bgmEnabled = data.bgmEnabled ?? true;
-      this.sfxEnabled = data.sfxEnabled ?? true;
-      this.phase = 'playing';
+  public listSaveSlots(): SaveSlotSummary[] {
+    const slots: (1 | 2 | 3)[] = [1, 2, 3];
+    return slots.map((slot) => {
+      try {
+        const raw = localStorage.getItem(SLOT_KEYS[slot]);
+        if (!raw) return { slot, exists: false };
+        const data = JSON.parse(raw) as SavedFarmKeeper;
+        if (!data || data.version !== 3) return { slot, exists: false };
+        return {
+          slot,
+          exists: true,
+          day: data.day ?? 1,
+          cycle: data.cycle ?? 1,
+          cash: data.cash ?? 0,
+          savedAt: data.lastSavedAt,
+        };
+      } catch {
+        return { slot, exists: false };
+      }
+    });
+  }
 
-      this.tiles.clear();
-      for (const t of data.tiles) {
-        this.tiles.set(this.key(t.x, t.y), t);
-      }
-      if (this.shopOffers.length === 0) {
-        this.rollShopOffers();
-      }
+  public saveToSlot(slot: 1 | 2 | 3): boolean {
+    try {
+      const state = this.serializeState();
+      localStorage.setItem(SLOT_KEYS[slot], JSON.stringify(state));
+      localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+      this.onStateChanged?.();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public loadFromSlot(slot: 1 | 2 | 3): boolean {
+    try {
+      const raw = localStorage.getItem(SLOT_KEYS[slot]);
+      if (!raw) return false;
+      const data = JSON.parse(raw) as SavedFarmKeeper;
+      if (!this.applySerializedState(data)) return false;
+      this.saveToStorage();
+      this.onStateChanged?.();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public exportSaveCode(): string {
+    const json = JSON.stringify(this.serializeState());
+    return btoa(unescape(encodeURIComponent(json)));
+  }
+
+  public importSaveCode(code: string): boolean {
+    try {
+      const json = decodeURIComponent(escape(atob(code.trim())));
+      const data = JSON.parse(json) as SavedFarmKeeper;
+      if (!this.applySerializedState(data)) return false;
+      this.saveToStorage();
+      this.onStateChanged?.();
       return true;
     } catch {
       return false;

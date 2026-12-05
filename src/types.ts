@@ -75,6 +75,15 @@ export interface FloatingText {
   duration: number;
 }
 
+export interface SaveSlotSummary {
+  slot: 1 | 2 | 3;
+  exists: boolean;
+  day?: number;
+  cycle?: number;
+  cash?: number;
+  savedAt?: number;
+}
+
 export interface FarmKeeperSnapshot {
   day: number;
   cycle: number; // 1..8+
@@ -96,4 +105,6 @@ export interface FarmKeeperSnapshot {
   bestDayIncome: number;
   bgmEnabled: boolean;
   sfxEnabled: boolean;
+  tutorialStep: number; // 0 = done/skipped, 1..5 = active step
+  lastSavedAt: number;
 }

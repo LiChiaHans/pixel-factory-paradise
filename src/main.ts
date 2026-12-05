@@ -112,15 +112,15 @@ function main(): void {
         const r = RELICS.find((item) => item.id === relicId);
         if (r) hud.showToast(`獲得遺物：${r.icon} ${r.name}！`);
       },
-      onNewRun: () => {
+      onNewRun: (withTutorial = false) => {
         sound.unlock();
         sound.playClick();
         selectedCell = null;
         hud.hideTileInspector();
         hud.closeModal();
-        engine.startNewRun();
+        engine.startNewRun(withTutorial);
         syncHud();
-        hud.showToast('開始新的一局！');
+        hud.showToast(withTutorial ? '已開始新局（含新手教學）' : '已重新開始新局！');
       },
       onContinueEndless: () => {
         sound.unlock();
@@ -146,6 +146,78 @@ function main(): void {
         syncHud();
         hud.showToast(on ? '音效已開啟' : '音效已靜音');
       },
+      onAdvanceTutorial: () => {
+        sound.unlock();
+        sound.playClick();
+        engine.advanceTutorial();
+        syncHud();
+      },
+      onSkipTutorial: () => {
+        sound.unlock();
+        sound.playClick();
+        engine.skipTutorial();
+        syncHud();
+        hud.showToast('已略過教學，隨時可在「💾 存檔與設定」重看');
+      },
+      onRestartTutorial: () => {
+        sound.unlock();
+        sound.playClick();
+        hud.closeModal();
+        engine.restartTutorial();
+        syncHud();
+      },
+      onManualSave: () => {
+        sound.unlock();
+        sound.playClick();
+        engine.manualSave();
+        syncHud();
+        hud.showSaveModal();
+        hud.showToast('遊戲進度已儲存！');
+      },
+      onListSaveSlots: () => engine.listSaveSlots(),
+      onSaveToSlot: (slot) => {
+        sound.unlock();
+        if (engine.saveToSlot(slot)) {
+          sound.playUpgrade();
+          syncHud();
+          hud.showSaveModal();
+          hud.showToast(`已存入存檔槽 ${slot}`);
+        } else {
+          sound.playError();
+          hud.showToast('存檔失敗');
+        }
+      },
+      onLoadFromSlot: (slot) => {
+        sound.unlock();
+        if (engine.loadFromSlot(slot)) {
+          sound.playUpgrade();
+          selectedCell = null;
+          hud.hideTileInspector();
+          hud.closeModal();
+          syncHud();
+          hud.showToast(`已讀取存檔槽 ${slot}！`);
+        } else {
+          sound.playError();
+          hud.showToast(`存檔槽 ${slot} 無有效資料`);
+        }
+      },
+      onExportSaveCode: () => engine.exportSaveCode(),
+      onImportSaveCode: (code) => {
+        sound.unlock();
+        const ok = engine.importSaveCode(code);
+        if (ok) {
+          sound.playUpgrade();
+          selectedCell = null;
+          hud.hideTileInspector();
+          hud.closeModal();
+          syncHud();
+          hud.showToast('存檔碼匯入成功！');
+        } else {
+          sound.playError();
+          hud.showToast('存檔碼格式無效');
+        }
+        return ok;
+      },
     }
   );
 
@@ -168,7 +240,6 @@ function main(): void {
 
   syncHud();
 
-  // Board Click / Tap Interaction
   canvas.addEventListener('pointerdown', (e) => {
     sound.unlock();
     if (engine.phase !== 'playing') return;
@@ -185,7 +256,6 @@ function main(): void {
 
     const existing = engine.getTileAt(hit.x, hit.y);
 
-    // 1. Shovel mode
     if (engine.shovelMode) {
       if (existing) {
         const res = engine.removeTile(hit.x, hit.y);
@@ -202,7 +272,6 @@ function main(): void {
       return;
     }
 
-    // 2. Placement mode (a shop offer is selected)
     if (engine.selectedOfferId) {
       if (existing) {
         sound.playError();
@@ -222,7 +291,6 @@ function main(): void {
       return;
     }
 
-    // 3. Inspect existing tile
     if (existing) {
       sound.playClick();
       selectedCell = hit;

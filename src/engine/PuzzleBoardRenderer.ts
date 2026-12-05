@@ -71,18 +71,30 @@ export class PuzzleBoardRenderer {
     ctx.scale(this.dpr, this.dpr);
     ctx.imageSmoothingEnabled = false;
 
-    // Minimalist dark slate backdrop
-    ctx.fillStyle = '#0f172a';
+    // Warm deep pine green backdrop
+    ctx.fillStyle = '#151f1b';
     ctx.fillRect(0, 0, this.viewW, this.viewH);
 
     ctx.translate(this.boardOriginX, this.boardOriginY);
 
-    // Crisp 2px pixel board frame
-    ctx.fillStyle = '#141923';
-    ctx.fillRect(-5, -5, boardPx + 10, boardPx + 10);
-    ctx.strokeStyle = '#2b3648';
+    // Warm wood & cream-gold rounded board frame
+    const r = 12;
+    const fx = -8;
+    const fy = -8;
+    const fw = boardPx + 16;
+    const fh = boardPx + 16;
+    ctx.beginPath();
+    ctx.roundRect(fx, fy, fw, fh, r);
+    ctx.fillStyle = '#1f2d27';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(243, 229, 198, 0.32)';
     ctx.lineWidth = 2;
-    ctx.strokeRect(-5, -5, boardPx + 10, boardPx + 10);
+    ctx.stroke();
+
+    // Inner warm wood trim
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.25)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(-2, -2, boardPx + 4, boardPx + 4);
 
     // 1. Grass Board Grid
     for (let y = 0; y < engine.boardSize; y++) {
